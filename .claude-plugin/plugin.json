@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "the-vault",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Give a coding agent the right information at the moment it makes a decision: a small session-start router, rules injected when a matching file is edited, and cited Markdown knowledge.",
   "author": { "name": "Billy Bratz", "url": "https://github.com/wbratz" },
   "homepage": "https://github.com/wbratz/the-vault",
