@@ -1,0 +1,47 @@
+# File triggers
+
+**Does:** when the agent is about to edit a file that matches a pattern, injects a named section of a wiki page, once per session.
+
+**Prevents:** a rule that exists in the vault but is only read after the mistake. The moment a rule applies is the edit, not the start of the task.
+
+## Declaring a trigger
+
+A wiki page carries an HTML comment next to the section it controls:
+
+```markdown
+<!-- vault:trigger tools="Write|Edit" path="deploy/.*\.ya?ml$" section="## Environment variables" -->
+## Environment variables
+...the text to inject...
+```
+
+- `tools`: tool names to match (regex, anchored). Default `Write|Edit|MultiEdit`.
+- `path`: regex tested against the file path relative to the project root.
+- `section`: the heading whose body is injected, up to the next heading of the same or higher level.
+
+## Behaviour
+
+- Hook: `PreToolUse`, matcher `Write|Edit|MultiEdit`.
+- Reads `tool_input.file_path` from stdin JSON (verify the field name against the host docs before building; see [hooks-contract.md](hooks-contract.md)).
+- Finds every trigger whose `tools` and `path` match; injects each section once per session. State lives in a per-session file under the state dir, keyed by `session_id` and trigger id.
+- Never denies the call. It adds context only.
+- At most 3 sections per event; the rest wait for the next matching edit.
+- The injected text starts with its source: `From <page path>, "<section>":`.
+
+## Output
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "<section text>"}}
+```
+
+## Fail open
+
+Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A trigger problem is reported by `vault lint`, never by blocking an edit.
+
+## Deferred
+
+- Writes made through shell commands (redirects, `sed -i`, scripts). Needs reliable parsing of what a command writes; v0.2.
+- Triggers on a command string (`command="..."`).
+
+## Open questions
+
+- Id for the once-per-session state: page path plus section heading, or an explicit `id=`? Heading is simpler; an explicit id survives renames. Start with an optional `id=`.

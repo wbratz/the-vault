@@ -14,6 +14,10 @@ The goal: an agent session starts with a small router instead of a wall of conte
 - `vault search` and `vault lint`
 - Node, no native dependencies, one-line `npx` install
 
+## Spec
+
+The design, one page per mechanism: [docs/spec](docs/spec/README.md). Draft, written before the code.
+
 ## Related
 
 - [vault-scaffold](https://github.com/wbratz/vault-scaffold): the minimal starter. An interview that generates a small LLM-maintained knowledge base.

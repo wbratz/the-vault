@@ -1,0 +1,48 @@
+# Spec (v0.1 draft)
+
+What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
+
+## The loop
+
+```
+source -> raw/ (never edited) -> wiki page with citations -> agent gets it at the moment it applies -> lint catches drift
+```
+
+An agent's context is small and forgets between sessions. The-vault keeps knowledge outside the context, in Markdown on disk, and puts a piece back only when a decision needs it.
+
+## Mechanisms in v0.1
+
+| Page | What it does | Failure it prevents |
+|---|---|---|
+| [router.md](router.md) | A small block at session start that points at where knowledge lives | A large always-loaded context; an agent saying "not documented" without looking |
+| [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited | The rule exists, but is read after the mistake |
+| [provenance.md](provenance.md) | Raw sources are append-only; every claim cites one | Confident wrong pages nobody can trace |
+| [search.md](search.md) | `vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
+| [lint.md](lint.md) | `vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
+
+The host contract (what Claude Code gives a hook, and its limits) is in [hooks-contract.md](hooks-contract.md).
+
+## Principles
+
+1. **Pointers over payloads.** Show where to look; load a page only when it is needed.
+2. **Fail open.** A broken hook must never block the agent. Errors print to stderr and exit 0 with no output.
+3. **Plain files.** Markdown, YAML, git. No native dependencies, no server, no database.
+4. **Cite or cut.** A claim a reader would act on names its source.
+5. **Humans keep the pen on opinions.** The agent may add; changing a stated opinion needs a person.
+6. **Everything has an off switch.** `VAULT_OFF=1` disables every hook.
+
+## Not in v0.1
+
+Nightly ingest and compile, drift detection against sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
+
+## Layout of a vault
+
+```
+my-vault/
+  vault.yaml        # config: page types, router, trigger settings
+  index.md          # what exists
+  hot.md            # what is active now (short)
+  log.md            # append-only record of changes
+  raw/              # sources, append-only
+  wiki/             # curated pages, each with frontmatter
+```

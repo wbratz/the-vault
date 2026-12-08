@@ -1,0 +1,25 @@
+# Host contract: Claude Code hooks
+
+What the-vault relies on, checked against https://code.claude.com/docs/en/hooks on 2026-12-08. **Rows marked "summary" were read through a model summary, not the page text: re-verify before building.**
+
+| Fact | Status |
+|---|---|
+| A hook adds context by returning `hookSpecificOutput.additionalContext` with `hookEventName` | verified (page text) |
+| SessionStart accepts that JSON; plain stdout from a context-only hook also works | verified |
+| UserPromptSubmit and PreToolUse accept `additionalContext` | summary |
+| Context strings and plain stdout are capped at 10,000 characters; over the cap they are saved to a file and replaced by a path plus a preview of about 2,000 characters; no setting raises it | verified |
+| PreToolUse stdin carries `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id` | verified |
+| `tool_input` for Write and Edit includes `file_path` | not confirmed on the page: check before building |
+| Deny a call: `permissionDecision: "deny"` with `permissionDecisionReason`, or exit code 2 with a stderr reason | verified |
+| Exit code 2 blocks even if the JSON says allow | verified |
+| Registration: `hooks` -> event -> matcher group -> `hooks[]` with `type: "command"`, `command`, optional `timeout`, `if`, `args` | verified |
+| Plugin hooks live in `hooks/hooks.json`; scripts are referenced with `${CLAUDE_PLUGIN_ROOT}` | verified |
+| Matcher: `*`, empty or omitted matches all; letters, digits, `_`, `-`, space, `,`, `|` are exact names; anything else is a JavaScript regex | verified |
+| Default command timeout 600 s; UserPromptSubmit lowered to 30 s | verified |
+
+## What this means for the design
+
+- Keep every context block far under 10,000 characters; the router targets 2 KB.
+- The-vault never denies a call (fail open), so it needs neither `permissionDecision` nor exit code 2.
+- Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as a plain `npx` installer that writes the same hooks into settings.
+- Other agents' hook formats are out of scope for v0.1.
