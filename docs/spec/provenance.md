@@ -6,7 +6,7 @@
 
 ## Rules
 
-1. **`raw/` is append-only.** New files are added; existing files are never edited or deleted. `vault lint` checks this against git history.
+1. **`raw/` is append-only.** New files are added; existing files are never edited or deleted. `the-vault lint` checks this against git history.
 2. **Every curated page has frontmatter:**
 
    ```yaml

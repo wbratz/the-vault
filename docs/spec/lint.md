@@ -1,6 +1,6 @@
 # Lint
 
-**Does:** `vault lint` checks that the vault is still well-formed, connected and current.
+**Does:** `the-vault lint` checks that the vault is still well-formed, connected and current.
 
 **Prevents:** knowledge that rots quietly, or sits where nothing links to it.
 

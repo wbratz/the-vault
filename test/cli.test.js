@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeVault, page } from './helpers.js';
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bin/vault.js');
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bin/the-vault.js');
 const DEMO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../examples/demo-vault');
 const run = (args, opts = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', ...opts });
 
@@ -43,13 +43,13 @@ test('install writes both hooks and is idempotent', () => {
   const existing = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }] } };
   fs.mkdirSync(path.join(root, '.claude'));
   fs.writeFileSync(path.join(root, '.claude/settings.json'), JSON.stringify(existing));
-  assert.equal(run(['install', '--bin', 'vault'], { cwd: root }).status, 0);
-  assert.equal(run(['install', '--bin', 'vault'], { cwd: root }).status, 0);
+  assert.equal(run(['install', '--bin', 'the-vault'], { cwd: root }).status, 0);
+  assert.equal(run(['install', '--bin', 'the-vault'], { cwd: root }).status, 0);
   const s = JSON.parse(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8'));
   assert.equal(s.hooks.SessionStart.length, 1);
   assert.equal(s.hooks.PreToolUse.length, 2);
   assert.ok(s.hooks.PreToolUse.some((g) => g.hooks[0].command === 'echo mine'));
-  assert.ok(s.hooks.PreToolUse.some((g) => g.hooks[0].command === 'vault hook pre-tool-use'));
+  assert.ok(s.hooks.PreToolUse.some((g) => g.hooks[0].command === 'the-vault hook pre-tool-use'));
 });
 
 test('--version prints the package version', () => {
@@ -64,5 +64,5 @@ test('router hint names a command that works: node "<abs>" when vault is not on 
     env: { ...process.env, PATH: '/usr/bin:/bin' },
   });
   const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-  assert.match(text, /node ".*bin\/vault\.js" search/);
+  assert.match(text, /node ".*bin\/the-vault\.js" search/);
 });

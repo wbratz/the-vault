@@ -1,6 +1,6 @@
 import { findRoot, loadConfig } from './config.js';
 import { renderRouter } from './router.js';
-import { triggerContext } from './triggers.js';
+import { evaluateTriggers } from './triggers.js';
 import { vaultCommand } from './cmd.js';
 
 /**
@@ -27,8 +27,10 @@ export function runHook(event, stdinText, env = process.env) {
       return out('SessionStart', renderRouter(root, config, env.VAULT_CMD || vaultCommand()));
     }
     if (event === 'pre-tool-use') {
-      const text = triggerContext(input, root, config, env);
-      return text ? out('PreToolUse', text) : none;
+      const r = evaluateTriggers(input, root, config, env);
+      if (!r) return none;
+      if (r.deny) return deny(r.deny);
+      return out('PreToolUse', r.context);
     }
     return { stdout: '', stderr: `the-vault: unknown hook event "${event}"\n` };
   } catch (e) {
@@ -38,4 +40,15 @@ export function runHook(event, stdinText, env = process.env) {
 
 function out(hookEventName, additionalContext) {
   return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }) + '\n', stderr: '' };
+}
+
+function deny(text) {
+  const reason = `the-vault stopped this edit once so you read the rule first. Apply it, then repeat the edit.\n\n${text}`;
+  return {
+    stdout:
+      JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
+      }) + '\n',
+    stderr: '',
+  };
 }

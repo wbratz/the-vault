@@ -6,7 +6,7 @@ verified: 2026-12-01
 ---
 # Deploy config
 
-<!-- vault:trigger tools="Write|Edit|MultiEdit" path="deploy/.*\.ya?ml$" section="## Environment variables" -->
+<!-- vault:trigger tools="Write|Edit|MultiEdit" path="deploy/.*\.ya?ml$" section="## Environment variables" deliver="before" -->
 ## Environment variables
 
 - `RETRY_MAX_ATTEMPTS` must stay at 5 or below. Higher values reintroduce the duplicate-charge risk described in [retry policy](../decisions/retry-policy.md).

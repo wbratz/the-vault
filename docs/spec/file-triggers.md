@@ -16,6 +16,7 @@ A wiki page carries an HTML comment next to the section it controls:
 
 - `tools`: tool names to match (regex, anchored). Default `Write|Edit|MultiEdit`.
 - `path`: regex tested against the file path relative to the project root.
+- `deliver`: `after` (default) or `before`. See "When the text arrives".
 - `section`: the heading whose body is injected, up to the next heading of the same or higher level.
 
 ## Behaviour
@@ -23,7 +24,7 @@ A wiki page carries an HTML comment next to the section it controls:
 - Hook: `PreToolUse`, matcher `Write|Edit|MultiEdit`.
 - Reads `tool_input.file_path` from stdin JSON (verify the field name against the host docs before building; see [hooks-contract.md](hooks-contract.md)).
 - Finds every trigger whose `tools` and `path` match; injects each section once per session. State lives in a per-session file under the state dir, keyed by `session_id` and trigger id.
-- Never denies the call. It adds context only.
+- `deliver="after"` triggers never deny: they add context only. `deliver="before"` triggers deny the first matching edit, once per trigger per session (below).
 - At most 3 sections per event; the rest wait for the next matching edit.
 - The injected text starts with its source: `From <page path>, "<section>":`.
 
@@ -31,12 +32,14 @@ A wiki page carries an HTML comment next to the section it controls:
 
 `additionalContext` from a PreToolUse hook is delivered **alongside the tool result**, so after the edit has run, not before (host docs: "String added to Claude's context alongside the tool result"; confirmed in two live Claude Code runs where the agent said it saw the rule after the edit). The agent can still correct the change on its next step, but the first violating edit has already happened.
 
-Two delivery modes are possible; v0.1 ships the first:
+Two delivery modes, chosen per trigger with `deliver=`:
 
 | Mode | How | Cost |
 |---|---|---|
 | `after` (default) | Add context; never block | The first matching edit can break the rule before the agent reads it |
-| `before` (proposed) | Deny the first matching edit with the rule as the reason (the host shows a deny reason to the model), then let the retry through | One extra turn per trigger per session; a denied edit can surprise a user |
+| `before` | Deny the first matching edit with the rule as the reason (the host shows a deny reason to the model), then let the retry through | One extra turn per trigger per session; a denied edit can surprise a user |
+
+If a `before` trigger and an `after` trigger match the same edit, the `before` rule is delivered first and the `after` rule arrives with the retry.
 
 ## Output
 
@@ -44,9 +47,15 @@ Two delivery modes are possible; v0.1 ships the first:
 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "<section text>"}}
 ```
 
+For `before`:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<rule text>"}}
+```
+
 ## Fail open
 
-Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A trigger problem is reported by `vault lint`, never by blocking an edit.
+Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A trigger problem is reported by `the-vault lint`, never by blocking an edit.
 
 ## Deferred
 

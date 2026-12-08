@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeVault, page } from './helpers.js';
-import { loadTriggers, triggerContext } from '../src/triggers.js';
+import { loadTriggers, evaluateTriggers } from '../src/triggers.js';
 import { loadConfig } from '../src/config.js';
 
+const triggerContext = (...a) => evaluateTriggers(...a)?.context ?? null;
 const env = () => ({ VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
 const PAGE = page(
   'runbook',
@@ -76,4 +77,35 @@ test('reports bad regex and missing section as problems', () => {
   const { triggers, problems } = loadTriggers(root, loadConfig(root));
   assert.equal(triggers.length, 0);
   assert.equal(problems.length, 2);
+});
+
+const BEFORE = page('runbook', 'deploy', '<!-- vault:trigger path="deploy/.*\\.yaml$" section="## Caps" deliver="before" -->\n## Caps\n\nKeep RETRY at 5 or below.\n');
+
+test('deliver="before": first matching edit is denied with the rule, the retry passes', () => {
+  const root = makeVault({ 'wiki/deploy.md': BEFORE });
+  const e = env();
+  const cfg = loadConfig(root);
+  const first = evaluateTriggers(input(root, 'deploy/w.yaml'), root, cfg, e);
+  assert.equal(first.context, null);
+  assert.match(first.deny, /Keep RETRY at 5/);
+  assert.equal(evaluateTriggers(input(root, 'deploy/w.yaml'), root, cfg, e), null);
+});
+
+test('deliver="before" wins over "after" on the same edit; the after rule arrives on the retry', () => {
+  const root = makeVault({
+    'wiki/b.md': BEFORE,
+    'wiki/a.md': page('runbook', 'a', '<!-- vault:trigger path="deploy/.*" section="## Note" -->\n## Note\n\nAFTER-RULE\n'),
+  });
+  const e = env();
+  const cfg = loadConfig(root);
+  const first = evaluateTriggers(input(root, 'deploy/w.yaml'), root, cfg, e);
+  assert.ok(first.deny && !first.deny.includes('AFTER-RULE'));
+  assert.match(evaluateTriggers(input(root, 'deploy/w.yaml'), root, cfg, e).context, /AFTER-RULE/);
+});
+
+test('an invalid deliver value is reported as a problem', () => {
+  const root = makeVault({ 'wiki/x.md': page('runbook', 'x', '<!-- vault:trigger path="x" section="## S" deliver="sometimes" -->\n## S\ny\n') });
+  const { triggers, problems } = loadTriggers(root, loadConfig(root));
+  assert.equal(triggers.length, 0);
+  assert.match(problems[0].message, /deliver/);
 });

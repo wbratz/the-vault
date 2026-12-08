@@ -12,7 +12,7 @@ const by = (f, check) => f.filter((x) => x.check === check);
 const run = (root) => lint(root, loadConfig(root), { now: NOW });
 const fresh = 'verified: 2026-12-01\n';
 
-test('the demo vault lints clean', () => {
+test('the demo the-vault lints clean', () => {
   const demo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../examples/demo-vault');
   const findings = lint(demo, loadConfig(demo), { now: NOW });
   assert.deepEqual(findings, []);

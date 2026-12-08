@@ -21,5 +21,5 @@ jobs:
       - name: Smoke test the CLI on the demo vault
         working-directory: examples/demo-vault
         run: |
-          node ../../bin/vault.js lint
-          node ../../bin/vault.js search "retry policy"
+          node ../../bin/the-vault.js lint
+          node ../../bin/the-vault.js search "retry policy"

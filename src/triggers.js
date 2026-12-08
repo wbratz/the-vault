@@ -40,7 +40,7 @@ function sectionFrom(lines, start) {
  * Read every trigger declared in wiki pages.
  * @param {string} root @param {any} config
  * @returns {{triggers: Trigger[], problems: {page: string, message: string}[]}}
- * @typedef {{id: string, page: string, tools: RegExp, path: RegExp, text: string}} Trigger
+ * @typedef {{id: string, page: string, deliver: 'before'|'after', tools: RegExp, path: RegExp, text: string}} Trigger
  */
 export function loadTriggers(root, config) {
   const triggers = [];
@@ -81,8 +81,14 @@ export function loadTriggers(root, config) {
           continue;
         }
       }
+      const deliver = attrs.deliver || 'after';
+      if (deliver !== 'before' && deliver !== 'after') {
+        fail(`trigger deliver="${deliver}" must be "before" or "after"`);
+        continue;
+      }
       const sectionText = sectionFrom(lines, heading);
       triggers.push({
+        deliver,
         id: attrs.id || `${page}#${lines[heading].trim()}`,
         page,
         tools: toolsRe,
@@ -119,13 +125,15 @@ function writeFired(sessionId, fired, env) {
 }
 
 /**
- * Sections to inject for one pre-tool-use event. Each trigger fires once per session.
+ * Decide what one pre-tool-use event should do. Each trigger fires once per session.
+ * `deliver="before"` triggers deny the first matching edit with the rule as the reason (the retry
+ * then passes); the rest add context that arrives with the edit's result.
  * @param {{session_id?: string, cwd?: string, tool_name?: string, tool_input?: any}} input
  * @param {string} root @param {any} config
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {string | null} text to add as context, or null
+ * @returns {{deny: string | null, context: string | null} | null}
  */
-export function triggerContext(input, root, config, env = process.env) {
+export function evaluateTriggers(input, root, config, env = process.env) {
   const filePath = input.tool_input && (input.tool_input.file_path || input.tool_input.path);
   if (!filePath || !input.tool_name) return null;
   const cwd = input.cwd || root;
@@ -139,7 +147,9 @@ export function triggerContext(input, root, config, env = process.env) {
   );
   if (!hits.length) return null;
   const max = Number(config.triggers.max_per_event) || 3;
-  const chosen = hits.slice(0, max);
+  const before = hits.filter((t) => t.deliver === 'before');
+  const chosen = (before.length ? before : hits).slice(0, max);
   writeFired(sessionId, [...fired, ...chosen.map((t) => t.id)], env);
-  return chosen.map((t) => `From ${t.page}:\n${t.text}`).join('\n\n---\n\n');
+  const text = chosen.map((t) => `From ${t.page}:\n${t.text}`).join('\n\n---\n\n');
+  return before.length ? { deny: text, context: null } : { deny: null, context: text };
 }

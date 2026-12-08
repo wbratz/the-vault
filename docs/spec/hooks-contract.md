@@ -21,6 +21,6 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 ## What this means for the design
 
 - Keep every context block far under 10,000 characters; the router targets 2 KB.
-- v0.1 never denies a call (fail open), so it needs neither `permissionDecision` nor exit code 2. A `before` delivery mode would use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude".
+- Default triggers never deny (fail open). `deliver="before"` triggers use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude".
 - Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as a plain `npx` installer that writes the same hooks into settings.
 - Other agents' hook formats are out of scope for v0.1.

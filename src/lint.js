@@ -161,10 +161,10 @@ function rawChanges(root, config) {
 
 /** @param {Finding[]} findings */
 export function formatReport(findings) {
-  if (!findings.length) return '# vault lint\n\nNo findings.\n';
+  if (!findings.length) return '# the-vault lint\n\nNo findings.\n';
   const checks = [...new Set(findings.map((f) => f.check))];
   const errors = findings.filter((f) => f.level === 'error').length;
-  const out = [`# vault lint`, '', `${errors} error(s), ${findings.length - errors} warning(s)`, ''];
+  const out = [`# the-vault lint`, '', `${errors} error(s), ${findings.length - errors} warning(s)`, ''];
   for (const c of checks) {
     out.push(`## ${c}`);
     for (const f of findings.filter((x) => x.check === c)) out.push(`- ${f.level}: ${f.path}: ${f.message}`);

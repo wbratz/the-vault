@@ -5,7 +5,7 @@
       {
         "matcher": "",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vault.js\" hook session-start", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook session-start", "timeout": 10 }
         ]
       }
     ],
@@ -13,7 +13,7 @@
       {
         "matcher": "Write|Edit|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vault.js\" hook pre-tool-use", "timeout": 10 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook pre-tool-use", "timeout": 10 }
         ]
       }
     ]

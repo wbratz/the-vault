@@ -9,7 +9,7 @@ import { lint, formatReport } from '../src/lint.js';
 import { installHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
 
-const HELP = `vault <command>
+const HELP = `the-vault <command>
 
   search "<terms>" [--raw] [--limit N] [--json]   find pages
   lint                                            check structure, links, orphans, staleness
@@ -68,7 +68,7 @@ switch (cmd) {
     const limit = option(args, '--limit');
     const query = args.join(' ').trim();
     if (!query) {
-      process.stderr.write('usage: vault search "<terms>"\n');
+      process.stderr.write('usage: the-vault search "<terms>"\n');
       process.exit(2);
     }
     const { root, config } = need();
@@ -87,7 +87,7 @@ switch (cmd) {
     const self = fileURLToPath(import.meta.url);
     let bin = option(args, '--bin');
     if (!bin && self.includes(`${path.sep}_npx${path.sep}`)) {
-      process.stderr.write('this copy lives in the npx cache and will disappear. Install it first (npm i -g github:wbratz/the-vault) and run `vault install`, or pass --bin "<command>".\n');
+      process.stderr.write('this copy lives in the npx cache and will disappear. Install it first (npm i -g github:wbratz/the-vault) and run `the-vault install`, or pass --bin "<command>".\n');
       process.exit(2);
     }
     bin = bin || vaultCommand(self);

@@ -10,7 +10,7 @@ const HOOKS = [
  * Merge the-vault's hooks into `<root>/.claude/settings.json`. Idempotent: an existing the-vault
  * entry for an event is replaced, other hooks are left alone.
  * @param {string} root vault root
- * @param {string} bin command that runs the CLI, e.g. `node "/abs/bin/vault.js"` or `vault`
+ * @param {string} bin command that runs the CLI, e.g. `node "/abs/bin/the-vault.js"` or `the-vault`
  * @returns {string} the settings file written
  */
 export function installHooks(root, bin) {

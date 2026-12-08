@@ -6,14 +6,14 @@ Work in progress. The v0.1 core runs and is tested (39 tests, plus live checks i
 
 ```bash
 git clone https://github.com/wbratz/the-vault.git && cd the-vault
-node bin/vault.js search "retry policy"   # from inside examples/demo-vault
-node bin/vault.js lint
+node bin/the-vault.js search "retry policy"   # from inside examples/demo-vault
+node bin/the-vault.js lint
 npm test
 ```
 
-Or load it as a Claude Code plugin for one session: `claude --plugin-dir /path/to/the-vault` from inside a vault. Install globally from GitHub with `npm i -g github:wbratz/the-vault`, then run `vault install` inside a vault to add the hooks to its `.claude/settings.json`.
+Or load it as a Claude Code plugin for one session: `claude --plugin-dir /path/to/the-vault` from inside a vault. Install globally from GitHub with `npm i -g github:wbratz/the-vault`, then run `the-vault install` inside a vault to add the hooks to its `.claude/settings.json`.
 
-Note: a rule reaches the agent with the result of the edit that matched it, not before it (see [file-triggers](docs/spec/file-triggers.md)).
+A rule reaches the agent with the result of the edit that matched it. Put `deliver="before"` on a trigger to stop the first matching edit and show the rule first; the retry goes through (see [file-triggers](docs/spec/file-triggers.md)). The command is `the-vault`: `vault` and `vlt` are already taken by other CLIs.
 
 The goal: an agent session starts with a small router instead of a wall of context, and gets the rule, standard or past decision that applies when it edits a file or runs a command. Knowledge is kept as cited, human-readable Markdown that an agent maintains and a person can audit.
 
@@ -22,7 +22,7 @@ The goal: an agent session starts with a small router instead of a wall of conte
 - A small session-start router
 - Rules injected when a matching file is edited
 - Provenance: every claim cites a source, raw sources are never edited
-- `vault search` and `vault lint`
+- `the-vault search` and `the-vault lint`
 - Node, no native dependencies, one-line `npx` install
 
 ## Spec

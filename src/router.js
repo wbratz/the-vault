@@ -16,7 +16,7 @@ export const DEFAULT_RULES = [
  * @param {string} [cmd] how to run the CLI, shown in the rules
  * @returns {string}
  */
-export function renderRouter(root, config, cmd = 'vault') {
+export function renderRouter(root, config, cmd = 'the-vault') {
   const rules = (Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES).map((r) =>
     r.replaceAll('{cmd}', cmd)
   );

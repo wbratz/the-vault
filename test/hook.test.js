@@ -55,3 +55,13 @@ test('a broken trigger regex never throws out of the hook', () => {
   const r = runHook('pre-tool-use', JSON.stringify({ cwd: root, tool_name: 'Edit', tool_input: { file_path: 'x.yaml' }, session_id: 's' }), { ...stateEnv() });
   assert.equal(r.stdout, '');
 });
+
+test('pre-tool-use with a before trigger outputs a deny decision with the rule as the reason', () => {
+  const root = makeVault({
+    'wiki/d.md': page('runbook', 'd', '<!-- vault:trigger path="x\\.yaml$" section="## R" deliver="before" -->\n## R\n\nRULE-TEXT\n'),
+  });
+  const r = runHook('pre-tool-use', JSON.stringify({ cwd: root, session_id: 's', tool_name: 'Edit', tool_input: { file_path: 'x.yaml' } }), { ...stateEnv() });
+  const o = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(o.permissionDecision, 'deny');
+  assert.match(o.permissionDecisionReason, /RULE-TEXT/);
+});

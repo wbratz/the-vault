@@ -1,6 +1,6 @@
 # Search
 
-**Does:** `vault search "<terms>"` finds pages in the Markdown, with no database or index server.
+**Does:** `the-vault search "<terms>"` finds pages in the Markdown, with no database or index server.
 
 **Prevents:** an agent grepping blindly across files, or reading a miss as "this isn't documented".
 
