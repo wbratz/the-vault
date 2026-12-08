@@ -7,7 +7,7 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 | A hook adds context by returning `hookSpecificOutput.additionalContext` with `hookEventName` | verified (page text) |
 | SessionStart accepts that JSON; plain stdout from a context-only hook also works | verified; JSON form verified live (the agent quoted the router back) |
 | PreToolUse accepts `additionalContext`; it arrives **alongside the tool result**, i.e. after the call runs (page: "String added to Claude's context alongside the tool result") | verified live, Claude Code 2.1.337, 2026-12-08 (the agent quoted the injected section back and said it arrived after the edit) |
-| UserPromptSubmit accepts `additionalContext` | summary (not used in v0.1) |
+| UserPromptSubmit accepts `additionalContext` and its stdin carries `prompt`, `session_id`, `cwd` | verified live, Claude Code 2.1.337, 2026-12-08: a prompt asking what was discussed made the agent quote a fixture session from the injected context. `claude -p` runs this hook too |
 | Context strings and plain stdout are capped at 10,000 characters; over the cap they are saved to a file and replaced by a path plus a preview of about 2,000 characters; no setting raises it | verified |
 | PreToolUse stdin carries `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id` | verified |
 | `tool_input` for Edit and Write includes `file_path` (absolute path); Write also has `content` | verified live: logged stdin of real calls, Claude Code 2.1.337. MultiEdit does not exist in that version (the agent reported no such tool); it stays in the matcher for older versions. The code also accepts `path` |

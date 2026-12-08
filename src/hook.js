@@ -2,10 +2,11 @@ import { findRoot, loadConfig } from './config.js';
 import { renderRouter } from './router.js';
 import { evaluateTriggers } from './triggers.js';
 import { vaultCommand } from './cmd.js';
+import { recallContext } from './recall.js';
 
 /**
  * Handle one hook event. Fails open: any problem returns no output.
- * @param {string} event 'session-start' | 'pre-tool-use'
+ * @param {string} event 'session-start' | 'pre-tool-use' | 'user-prompt-submit'
  * @param {string} stdinText the JSON the host sends on stdin
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{stdout: string, stderr: string}}
@@ -31,6 +32,10 @@ export function runHook(event, stdinText, env = process.env) {
       if (!r) return none;
       if (r.deny) return deny(r.deny);
       return out('PreToolUse', r.context);
+    }
+    if (event === 'user-prompt-submit') {
+      const text = recallContext(input, env);
+      return text ? out('UserPromptSubmit', text) : none;
     }
     return { stdout: '', stderr: `the-vault: unknown hook event "${event}"\n` };
   } catch (e) {

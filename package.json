@@ -1,6 +1,6 @@
 {
   "name": "the-vault",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Give a coding agent the right information at the moment it makes a decision: a router, file-triggered rules, and cited Markdown knowledge.",
   "type": "module",
   "bin": {

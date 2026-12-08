@@ -9,19 +9,22 @@ import { lint, formatReport } from '../src/lint.js';
 import { installHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
 import { initVault, parseTypes } from '../src/init.js';
+import { recent, render } from '../src/recent.js';
 import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
 
   search "<terms>" [--raw] [--limit N] [--json]   find pages
+  recent [-k N] [--days D] [--scope repo] [--json]
+                                                  what you just talked about: newest sessions, read live
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
   install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
-  hook <session-start|pre-tool-use>               run a hook (reads the host's JSON on stdin)
+  hook <session-start|pre-tool-use|user-prompt-submit>               run a hook (reads the host's JSON on stdin)
 
 Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
-VAULT_OFF=1 turns every hook off.
+VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hook.
 `;
 
 function readStdin() {
@@ -78,6 +81,16 @@ switch (cmd) {
     const { root, config } = need();
     const results = search(root, config, query, { raw, limit: limit ? Number(limit) : undefined });
     process.stdout.write(json ? JSON.stringify(results, null, 2) + '\n' : formatResults(results, query));
+    break;
+  }
+  case 'recent': {
+    const json = !!flag(args, '--json');
+    const k = option(args, '-k');
+    const days = option(args, '--days');
+    const scope = option(args, '--scope') === 'repo' ? 'repo' : 'all';
+    const exclude = process.env.CLAUDE_CODE_SESSION_ID || undefined;
+    const rows = recent({ k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude });
+    process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : render(rows, { days: days ? Number(days) : 3 }) + '\n');
     break;
   }
   case 'lint': {

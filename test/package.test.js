@@ -14,11 +14,12 @@ test('plugin manifest, marketplace and package versions agree', () => {
   assert.equal(json('.claude-plugin/marketplace.json').plugins[0].name, json('.claude-plugin/plugin.json').name);
 });
 
-test('plugin hooks call the CLI through ${CLAUDE_PLUGIN_ROOT} and cover both events', () => {
+test('plugin hooks call the CLI through ${CLAUDE_PLUGIN_ROOT} and cover all three events', () => {
   const h = json('hooks/hooks.json').hooks;
   assert.match(h.SessionStart[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/the-vault\.js" hook session-start/);
   assert.match(h.PreToolUse[0].hooks[0].command, /hook pre-tool-use/);
   assert.equal(h.PreToolUse[0].matcher, 'Write|Edit|MultiEdit');
+  assert.match(h.UserPromptSubmit[0].hooks[0].command, /hook user-prompt-submit/);
 });
 
 test('package ships what the hooks and docs need and has no dependencies', () => {

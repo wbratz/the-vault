@@ -1,11 +1,19 @@
 {
-  "description": "the-vault: session-start router and file-triggered rules. Silent in any project that is not inside a vault.",
+  "description": "the-vault: session-start router, file-triggered rules and recall of recent sessions. Silent in any project that is not inside a vault.",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook session-start", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook user-prompt-submit", "timeout": 10 }
         ]
       }
     ],
