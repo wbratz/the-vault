@@ -2,7 +2,7 @@
 
 **Give a coding agent the right information at the moment it makes a decision.**
 
-Work in progress. The v0.1 core runs and is tested (39 tests, plus live checks in Claude Code 2.1.337). It is not published to npm yet. Try it from a clone:
+Work in progress. The v0.1 core runs and is tested (unit tests, CI on Linux and macOS, and live checks in Claude Code 2.1.337). It is not published to npm yet. Try it from a clone:
 
 ```bash
 git clone https://github.com/wbratz/the-vault.git && cd the-vault
