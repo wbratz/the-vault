@@ -1,0 +1,4 @@
+# billing worker (demo)
+env:
+  RETRY_MAX_ATTEMPTS: 5
+  PROCESSOR_TIMEOUT_MS: 4000

@@ -1,0 +1,35 @@
+{
+  "name": "the-vault",
+  "version": "0.0.1",
+  "description": "Give a coding agent the right information at the moment it makes a decision: a router, file-triggered rules, and cited Markdown knowledge.",
+  "type": "module",
+  "bin": {
+    "vault": "bin/vault.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "docs",
+    "examples"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node scripts/check-syntax.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "claude-code",
+    "ai-agents",
+    "context-engineering",
+    "knowledge-management",
+    "llm-wiki"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wbratz/the-vault.git"
+  },
+  "dependencies": {}
+}

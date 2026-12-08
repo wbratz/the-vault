@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findRoot, loadConfig } from '../src/config.js';
+import { runHook } from '../src/hook.js';
+import { search, formatResults } from '../src/search.js';
+import { lint, formatReport } from '../src/lint.js';
+import { installHooks } from '../src/install.js';
+
+const HELP = `vault <command>
+
+  search "<terms>" [--raw] [--limit N] [--json]   find pages
+  lint                                            check structure, links, orphans, staleness
+  install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
+  hook <session-start|pre-tool-use>               run a hook (reads the host's JSON on stdin)
+
+Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
+VAULT_OFF=1 turns every hook off.
+`;
+
+function readStdin() {
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function need() {
+  const root = findRoot(process.cwd());
+  if (!root) {
+    process.stderr.write('no vault.yaml found here or above; set VAULT_ROOT or run from inside a vault\n');
+    process.exit(2);
+  }
+  return { root, config: loadConfig(root) };
+}
+
+function flag(args, name) {
+  const i = args.indexOf(name);
+  if (i === -1) return null;
+  args.splice(i, 1);
+  return true;
+}
+
+function option(args, name) {
+  const i = args.indexOf(name);
+  if (i === -1) return null;
+  const v = args[i + 1];
+  args.splice(i, 2);
+  return v;
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+
+switch (cmd) {
+  case 'hook': {
+    const { stdout, stderr } = runHook(args[0] || '', readStdin());
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    process.exit(0); // fail open: a hook never blocks the agent
+    break;
+  }
+  case 'search': {
+    const raw = !!flag(args, '--raw');
+    const json = !!flag(args, '--json');
+    const limit = option(args, '--limit');
+    const query = args.join(' ').trim();
+    if (!query) {
+      process.stderr.write('usage: vault search "<terms>"\n');
+      process.exit(2);
+    }
+    const { root, config } = need();
+    const results = search(root, config, query, { raw, limit: limit ? Number(limit) : undefined });
+    process.stdout.write(json ? JSON.stringify(results, null, 2) + '\n' : formatResults(results, query));
+    break;
+  }
+  case 'lint': {
+    const { root, config } = need();
+    const findings = lint(root, config);
+    process.stdout.write(formatReport(findings));
+    process.exit(findings.some((f) => f.level === 'error') ? 1 : 0);
+    break;
+  }
+  case 'install': {
+    const bin = option(args, '--bin') || `node "${path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'vault.js')}"`;
+    const { root } = need();
+    const file = installHooks(root, bin);
+    process.stdout.write(`hooks written to ${file}\n`);
+    break;
+  }
+  case undefined:
+  case 'help':
+  case '--help':
+  case '-h':
+    process.stdout.write(HELP);
+    break;
+  default:
+    process.stderr.write(`unknown command: ${cmd}\n\n${HELP}`);
+    process.exit(2);
+}

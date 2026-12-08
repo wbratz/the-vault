@@ -1,0 +1,174 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { walk, rel } from './config.js';
+import { parseFrontmatter, asList } from './frontmatter.js';
+import { renderRouter } from './router.js';
+import { loadTriggers } from './triggers.js';
+
+/** @typedef {{level: 'error'|'warning', check: string, path: string, message: string}} Finding */
+
+const ROOT_PAGES = new Set(['index.md', 'hot.md', 'log.md']);
+
+/** Remove fenced code blocks so their contents are not scanned. */
+function stripFences(text) {
+  return text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '');
+}
+
+/** @param {string} target */
+function isExternal(target) {
+  return /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('#');
+}
+
+function linkTargets(text) {
+  const body = stripFences(text);
+  const out = [];
+  for (const m of body.matchAll(/\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+    let t = m[1];
+    if (t.startsWith('<')) t = t.slice(1, -1);
+    if (isExternal(t)) continue;
+    t = t.split('#')[0].split('?')[0];
+    if (!t) continue;
+    try {
+      t = decodeURI(t);
+    } catch {
+      /* keep raw */
+    }
+    out.push(t);
+  }
+  for (const m of body.matchAll(/\[doc:\s*([^\]]+)\]/g)) {
+    const t = m[1].trim();
+    if (!isExternal(t) && (t.includes('/') || t.endsWith('.md'))) out.push(t);
+  }
+  return out;
+}
+
+function resolveTarget(root, fromFile, target) {
+  const a = path.resolve(path.dirname(fromFile), target);
+  if (fs.existsSync(a)) return a;
+  const b = path.resolve(root, target);
+  if (fs.existsSync(b)) return b;
+  return null;
+}
+
+/**
+ * @param {string} root @param {any} config
+ * @param {{now?: number}} [opts]
+ * @returns {Finding[]}
+ */
+export function lint(root, config, opts = {}) {
+  const now = opts.now ?? Date.now();
+  /** @type {Finding[]} */
+  const findings = [];
+  const add = (level, check, p, message) => findings.push({ level, check, path: p, message });
+
+  const wikiFiles = walk(path.join(root, config.dirs.wiki));
+  const allMd = walk(root);
+
+  // Frontmatter, staleness
+  for (const file of wikiFiles) {
+    const p = rel(root, file);
+    const text = fs.readFileSync(file, 'utf8');
+    const fm = parseFrontmatter(text);
+    if (fm.error) {
+      add('error', 'frontmatter', p, fm.error);
+      continue;
+    }
+    if (!fm.has) {
+      add('error', 'frontmatter', p, 'no frontmatter (needs type and about)');
+      continue;
+    }
+    const type = fm.data.type ? String(fm.data.type) : '';
+    if (!type) add('error', 'frontmatter', p, 'missing type');
+    else if (!config.types.includes(type)) add('error', 'frontmatter', p, `type "${type}" is not one of: ${config.types.join(', ')}`);
+    if (!asList(fm.data.about).length) add('error', 'frontmatter', p, 'missing about (one to three subjects)');
+    const verified = fm.data.verified ? Date.parse(String(fm.data.verified)) : NaN;
+    const basis = Number.isNaN(verified) ? fs.statSync(file).mtimeMs : verified;
+    const age = Math.floor((now - basis) / 86400000);
+    if (age > config.stale_days) {
+      add('warning', 'staleness', p, `${age} days since ${Number.isNaN(verified) ? 'last edit (no verified date)' : 'verified'}`);
+    }
+  }
+
+  // Links and doc citations
+  const referenced = new Set();
+  const wikiPaths = wikiFiles.map((f) => rel(root, f));
+  for (const file of allMd) {
+    const text = fs.readFileSync(file, 'utf8');
+    const p = rel(root, file);
+    for (const target of linkTargets(text)) {
+      const resolved = resolveTarget(root, file, target);
+      if (!resolved) {
+        add('error', 'links', p, `link does not resolve: ${target}`);
+      } else if (resolved !== file) {
+        referenced.add(rel(root, resolved));
+      }
+    }
+    // literal path mentions count as a reference
+    for (const wp of wikiPaths) {
+      if (wp !== p && text.includes(wp)) referenced.add(wp);
+    }
+  }
+
+  // Orphans
+  for (const p of wikiPaths) {
+    if (ROOT_PAGES.has(p)) continue;
+    if (!referenced.has(p)) add('warning', 'orphans', p, 'no other file links to or names this page');
+  }
+
+  // Raw immutability
+  for (const f of rawChanges(root, config)) {
+    add('error', 'raw-immutable', f, 'file under raw/ was modified or deleted after it was added');
+  }
+
+  // Router size
+  const routerBytes = Buffer.byteLength(renderRouter(root, config));
+  if (routerBytes > Number(config.router.max_bytes)) {
+    add('warning', 'router-size', 'vault.yaml', `router block is ${routerBytes} bytes, over max_bytes ${config.router.max_bytes}`);
+  }
+
+  // Triggers
+  for (const prob of loadTriggers(root, config).problems) {
+    add('error', 'triggers', prob.page, prob.message);
+  }
+
+  return findings;
+}
+
+/** Files under raw/ that git shows as modified or deleted (committed or not). */
+function rawChanges(root, config) {
+  const rawDir = config.dirs.raw;
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    git('rev-parse', '--is-inside-work-tree');
+  } catch {
+    return [];
+  }
+  const changed = new Set();
+  try {
+    for (const l of git('log', '--diff-filter=MD', '--name-only', '--format=', '--', rawDir).split('\n')) {
+      if (l.trim()) changed.add(l.trim());
+    }
+    for (const l of git('status', '--porcelain', '--', rawDir).split('\n')) {
+      const m = l.match(/^(.[MD]|[MD].)\s+(.*)$/);
+      if (m) changed.add(m[2].trim());
+    }
+  } catch {
+    return [];
+  }
+  return [...changed].sort();
+}
+
+/** @param {Finding[]} findings */
+export function formatReport(findings) {
+  if (!findings.length) return '# vault lint\n\nNo findings.\n';
+  const checks = [...new Set(findings.map((f) => f.check))];
+  const errors = findings.filter((f) => f.level === 'error').length;
+  const out = [`# vault lint`, '', `${errors} error(s), ${findings.length - errors} warning(s)`, ''];
+  for (const c of checks) {
+    out.push(`## ${c}`);
+    for (const f of findings.filter((x) => x.check === c)) out.push(`- ${f.level}: ${f.path}: ${f.message}`);
+    out.push('');
+  }
+  return out.join('\n');
+}

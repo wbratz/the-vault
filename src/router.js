@@ -1,0 +1,34 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const DEFAULT_RULES = [
+  'Never say something is "not documented" or "doesn\'t exist" without searching the vault first: `vault search "<terms>"`.',
+  'Zero results mean wrong words, not absence. Retry with the concept, the artifact name and the system name.',
+  'Cite what you retrieve, inline: (from vault: <page path>).',
+  'raw/ is append-only. Never edit or delete a file under it.',
+  'Append one line to log.md for each change you make to the vault.',
+];
+
+/**
+ * Render the session-start router block. Lists files to open; never inlines their content.
+ * @param {string} root
+ * @param {any} config
+ * @returns {string}
+ */
+export function renderRouter(root, config) {
+  const rules = Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES;
+  const open = (config.router.open || []).filter((f) => fs.existsSync(path.join(root, String(f))));
+  const lines = [
+    '# the-vault router',
+    `Vault: ${root}`,
+    '',
+    'Rules:',
+    ...rules.map((r, i) => `${i + 1}. ${r}`),
+    '',
+  ];
+  if (open.length) {
+    lines.push('Open these, in order:', ...open.map((f) => `- ${f}`), '');
+  }
+  lines.push('Pages are not inlined. Open what the task needs; `vault search` finds the rest.');
+  return lines.join('\n');
+}

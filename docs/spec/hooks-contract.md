@@ -5,11 +5,12 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 | Fact | Status |
 |---|---|
 | A hook adds context by returning `hookSpecificOutput.additionalContext` with `hookEventName` | verified (page text) |
-| SessionStart accepts that JSON; plain stdout from a context-only hook also works | verified |
-| UserPromptSubmit and PreToolUse accept `additionalContext` | summary |
+| SessionStart accepts that JSON; plain stdout from a context-only hook also works | verified; JSON form verified live (the agent quoted the router back) |
+| PreToolUse accepts `additionalContext`; the model sees it with the tool call | verified live, Claude Code 2.1.337, 2026-12-08 (the agent quoted the injected section back) |
+| UserPromptSubmit accepts `additionalContext` | summary (not used in v0.1) |
 | Context strings and plain stdout are capped at 10,000 characters; over the cap they are saved to a file and replaced by a path plus a preview of about 2,000 characters; no setting raises it | verified |
 | PreToolUse stdin carries `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id` | verified |
-| `tool_input` for Write and Edit includes `file_path` | not confirmed on the page: check before building |
+| `tool_input` for Edit includes `file_path` (absolute path) | verified live: logged stdin of a real `Edit` call. Write and MultiEdit not logged yet; the code also accepts `path` |
 | Deny a call: `permissionDecision: "deny"` with `permissionDecisionReason`, or exit code 2 with a stderr reason | verified |
 | Exit code 2 blocks even if the JSON says allow | verified |
 | Registration: `hooks` -> event -> matcher group -> `hooks[]` with `type: "command"`, `command`, optional `timeout`, `if`, `args` | verified |

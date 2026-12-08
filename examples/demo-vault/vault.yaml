@@ -1,0 +1,5 @@
+# Demo vault for the-vault. Everything here is made up.
+types: [concept, decision, runbook, reference]
+router:
+  open: [hot.md, index.md]
+stale_days: 90

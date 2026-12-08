@@ -1,0 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const HOOKS = [
+  { event: 'SessionStart', matcher: '', arg: 'session-start' },
+  { event: 'PreToolUse', matcher: 'Write|Edit|MultiEdit', arg: 'pre-tool-use' },
+];
+
+/**
+ * Merge the-vault's hooks into `<root>/.claude/settings.json`. Idempotent: an existing the-vault
+ * entry for an event is replaced, other hooks are left alone.
+ * @param {string} root vault root
+ * @param {string} bin command that runs the CLI, e.g. `node "/abs/bin/vault.js"` or `vault`
+ * @returns {string} the settings file written
+ */
+export function installHooks(root, bin) {
+  const dir = path.join(root, '.claude');
+  const file = path.join(dir, 'settings.json');
+  let settings = {};
+  if (fs.existsSync(file)) settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  settings.hooks = settings.hooks || {};
+  for (const h of HOOKS) {
+    const groups = (settings.hooks[h.event] || []).filter(
+      (g) => !(g.hooks || []).some((x) => typeof x.command === 'string' && x.command.includes(`hook ${h.arg}`))
+    );
+    groups.push({ matcher: h.matcher, hooks: [{ type: 'command', command: `${bin} hook ${h.arg}`, timeout: 10 }] });
+    settings.hooks[h.event] = groups;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
+  return file;
+}
