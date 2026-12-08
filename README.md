@@ -1,0 +1,23 @@
+# the-vault
+
+**Give a coding agent the right information at the moment it makes a decision.**
+
+Work in progress. Nothing here is installable yet.
+
+The goal: an agent session starts with a small router instead of a wall of context, and gets the rule, standard or past decision that applies when it edits a file or runs a command. Knowledge is kept as cited, human-readable Markdown that an agent maintains and a person can audit.
+
+## Planned for v0.1
+
+- A small session-start router
+- Rules injected when a matching file is edited
+- Provenance: every claim cites a source, raw sources are never edited
+- `vault search` and `vault lint`
+- Node, no native dependencies, one-line `npx` install
+
+## Related
+
+- [vault-scaffold](https://github.com/wbratz/vault-scaffold): the minimal starter. An interview that generates a small LLM-maintained knowledge base.
+
+## License
+
+MIT
