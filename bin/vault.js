@@ -7,6 +7,7 @@ import { runHook } from '../src/hook.js';
 import { search, formatResults } from '../src/search.js';
 import { lint, formatReport } from '../src/lint.js';
 import { installHooks } from '../src/install.js';
+import { vaultCommand } from '../src/cmd.js';
 
 const HELP = `vault <command>
 
@@ -83,12 +84,22 @@ switch (cmd) {
     break;
   }
   case 'install': {
-    const bin = option(args, '--bin') || `node "${path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'vault.js')}"`;
+    const self = fileURLToPath(import.meta.url);
+    let bin = option(args, '--bin');
+    if (!bin && self.includes(`${path.sep}_npx${path.sep}`)) {
+      process.stderr.write('this copy lives in the npx cache and will disappear. Install it first (npm i -g github:wbratz/the-vault) and run `vault install`, or pass --bin "<command>".\n');
+      process.exit(2);
+    }
+    bin = bin || vaultCommand(self);
     const { root } = need();
     const file = installHooks(root, bin);
     process.stdout.write(`hooks written to ${file}\n`);
     break;
   }
+  case '--version':
+  case '-v':
+    process.stdout.write(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version + '\n');
+    break;
   case undefined:
   case 'help':
   case '--help':

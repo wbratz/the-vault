@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const DEFAULT_RULES = [
-  'Never say something is "not documented" or "doesn\'t exist" without searching the vault first: `vault search "<terms>"`.',
+  'Never say something is "not documented" or "doesn\'t exist" without searching the vault first: `{cmd} search "<terms>"`.',
   'Zero results mean wrong words, not absence. Retry with the concept, the artifact name and the system name.',
   'Cite what you retrieve, inline: (from vault: <page path>).',
   'raw/ is append-only. Never edit or delete a file under it.',
@@ -13,10 +13,13 @@ export const DEFAULT_RULES = [
  * Render the session-start router block. Lists files to open; never inlines their content.
  * @param {string} root
  * @param {any} config
+ * @param {string} [cmd] how to run the CLI, shown in the rules
  * @returns {string}
  */
-export function renderRouter(root, config) {
-  const rules = Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES;
+export function renderRouter(root, config, cmd = 'vault') {
+  const rules = (Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES).map((r) =>
+    r.replaceAll('{cmd}', cmd)
+  );
   const open = (config.router.open || []).filter((f) => fs.existsSync(path.join(root, String(f))));
   const lines = [
     '# the-vault router',
@@ -29,6 +32,6 @@ export function renderRouter(root, config) {
   if (open.length) {
     lines.push('Open these, in order:', ...open.map((f) => `- ${f}`), '');
   }
-  lines.push('Pages are not inlined. Open what the task needs; `vault search` finds the rest.');
+  lines.push(`Pages are not inlined. Open what the task needs; \`${cmd} search\` finds the rest.`);
   return lines.join('\n');
 }

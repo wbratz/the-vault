@@ -9,6 +9,8 @@
   "files": [
     "bin",
     "src",
+    "hooks",
+    ".claude-plugin",
     "docs",
     "examples"
   ],

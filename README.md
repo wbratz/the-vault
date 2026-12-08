@@ -2,7 +2,7 @@
 
 **Give a coding agent the right information at the moment it makes a decision.**
 
-Work in progress. The v0.1 core runs and is tested (34 tests, plus a live check in Claude Code 2.1.337), but it is not packaged yet: no `npx` install, and `vault` is only on your PATH if you put it there. Try it from a clone:
+Work in progress. The v0.1 core runs and is tested (39 tests, plus live checks in Claude Code 2.1.337). It is not published to npm yet. Try it from a clone:
 
 ```bash
 git clone https://github.com/wbratz/the-vault.git && cd the-vault
@@ -10,6 +10,10 @@ node bin/vault.js search "retry policy"   # from inside examples/demo-vault
 node bin/vault.js lint
 npm test
 ```
+
+Or load it as a Claude Code plugin for one session: `claude --plugin-dir /path/to/the-vault` from inside a vault. Install globally from GitHub with `npm i -g github:wbratz/the-vault`, then run `vault install` inside a vault to add the hooks to its `.claude/settings.json`.
+
+Note: a rule reaches the agent with the result of the edit that matched it, not before it (see [file-triggers](docs/spec/file-triggers.md)).
 
 The goal: an agent session starts with a small router instead of a wall of context, and gets the rule, standard or past decision that applies when it edits a file or runs a command. Knowledge is kept as cited, human-readable Markdown that an agent maintains and a person can audit.
 

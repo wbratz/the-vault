@@ -51,3 +51,18 @@ test('install writes both hooks and is idempotent', () => {
   assert.ok(s.hooks.PreToolUse.some((g) => g.hooks[0].command === 'echo mine'));
   assert.ok(s.hooks.PreToolUse.some((g) => g.hooks[0].command === 'vault hook pre-tool-use'));
 });
+
+test('--version prints the package version', () => {
+  const v = JSON.parse(fs.readFileSync(path.resolve(path.dirname(BIN), '../package.json'), 'utf8')).version;
+  assert.equal(run(['--version']).stdout.trim(), v);
+});
+
+test('router hint names a command that works: node "<abs>" when vault is not on PATH', () => {
+  const r = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], {
+    input: JSON.stringify({ cwd: DEMO }),
+    encoding: 'utf8',
+    env: { ...process.env, PATH: '/usr/bin:/bin' },
+  });
+  const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  assert.match(text, /node ".*bin\/vault\.js" search/);
+});

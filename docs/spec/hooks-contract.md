@@ -6,7 +6,7 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 |---|---|
 | A hook adds context by returning `hookSpecificOutput.additionalContext` with `hookEventName` | verified (page text) |
 | SessionStart accepts that JSON; plain stdout from a context-only hook also works | verified; JSON form verified live (the agent quoted the router back) |
-| PreToolUse accepts `additionalContext`; the model sees it with the tool call | verified live, Claude Code 2.1.337, 2026-12-08 (the agent quoted the injected section back) |
+| PreToolUse accepts `additionalContext`; it arrives **alongside the tool result**, i.e. after the call runs (page: "String added to Claude's context alongside the tool result") | verified live, Claude Code 2.1.337, 2026-12-08 (the agent quoted the injected section back and said it arrived after the edit) |
 | UserPromptSubmit accepts `additionalContext` | summary (not used in v0.1) |
 | Context strings and plain stdout are capped at 10,000 characters; over the cap they are saved to a file and replaced by a path plus a preview of about 2,000 characters; no setting raises it | verified |
 | PreToolUse stdin carries `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id` | verified |
@@ -21,6 +21,6 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 ## What this means for the design
 
 - Keep every context block far under 10,000 characters; the router targets 2 KB.
-- The-vault never denies a call (fail open), so it needs neither `permissionDecision` nor exit code 2.
+- v0.1 never denies a call (fail open), so it needs neither `permissionDecision` nor exit code 2. A `before` delivery mode would use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude".
 - Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as a plain `npx` installer that writes the same hooks into settings.
 - Other agents' hook formats are out of scope for v0.1.

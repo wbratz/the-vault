@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const json = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
+
+test('plugin manifest, marketplace and package versions agree', () => {
+  const v = json('package.json').version;
+  assert.equal(json('.claude-plugin/plugin.json').version, v);
+  assert.equal(json('.claude-plugin/marketplace.json').plugins[0].version, v);
+  assert.equal(json('.claude-plugin/marketplace.json').plugins[0].name, json('.claude-plugin/plugin.json').name);
+});
+
+test('plugin hooks call the CLI through ${CLAUDE_PLUGIN_ROOT} and cover both events', () => {
+  const h = json('hooks/hooks.json').hooks;
+  assert.match(h.SessionStart[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/vault\.js" hook session-start/);
+  assert.match(h.PreToolUse[0].hooks[0].command, /hook pre-tool-use/);
+  assert.equal(h.PreToolUse[0].matcher, 'Write|Edit|MultiEdit');
+});
+
+test('package ships what the hooks and docs need and has no dependencies', () => {
+  const p = json('package.json');
+  assert.deepEqual(p.dependencies, {});
+  for (const f of ['bin', 'src', 'hooks', '.claude-plugin', 'examples']) assert.ok(p.files.includes(f), f);
+  assert.ok(fs.existsSync(path.join(ROOT, p.bin.vault)));
+});

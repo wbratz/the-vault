@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "the-vault",
+  "owner": { "name": "Billy Bratz", "url": "https://github.com/wbratz" },
+  "metadata": { "description": "the-vault: router and file-triggered rules for agent-maintained knowledge." },
+  "plugins": [
+    {
+      "name": "the-vault",
+      "source": "./",
+      "description": "Session-start router and file-triggered rules for a Markdown knowledge vault.",
+      "version": "0.0.1",
+      "category": "productivity",
+      "tags": ["context-engineering", "knowledge-management", "hooks"]
+    }
+  ]
+}

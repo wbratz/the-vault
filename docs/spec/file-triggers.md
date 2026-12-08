@@ -1,8 +1,8 @@
 # File triggers
 
-**Does:** when the agent is about to edit a file that matches a pattern, injects a named section of a wiki page, once per session.
+**Does:** when the agent edits a file that matches a pattern, injects a named section of a wiki page, once per session.
 
-**Prevents:** a rule that exists in the vault but is only read after the mistake. The moment a rule applies is the edit, not the start of the task.
+**Prevents:** a rule that exists in the vault but is never read, or read only at the start of the task. The rule reaches the agent at the edit, while it can still fix the change.
 
 ## Declaring a trigger
 
@@ -26,6 +26,17 @@ A wiki page carries an HTML comment next to the section it controls:
 - Never denies the call. It adds context only.
 - At most 3 sections per event; the rest wait for the next matching edit.
 - The injected text starts with its source: `From <page path>, "<section>":`.
+
+## When the text arrives (checked 2026-12-08)
+
+`additionalContext` from a PreToolUse hook is delivered **alongside the tool result**, so after the edit has run, not before (host docs: "String added to Claude's context alongside the tool result"; confirmed in two live Claude Code runs where the agent said it saw the rule after the edit). The agent can still correct the change on its next step, but the first violating edit has already happened.
+
+Two delivery modes are possible; v0.1 ships the first:
+
+| Mode | How | Cost |
+|---|---|---|
+| `after` (default) | Add context; never block | The first matching edit can break the rule before the agent reads it |
+| `before` (proposed) | Deny the first matching edit with the rule as the reason (the host shows a deny reason to the model), then let the retry through | One extra turn per trigger per session; a denied edit can surprise a user |
 
 ## Output
 

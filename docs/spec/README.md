@@ -15,7 +15,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | Page | What it does | Failure it prevents |
 |---|---|---|
 | [router.md](router.md) | A small block at session start that points at where knowledge lives | A large always-loaded context; an agent saying "not documented" without looking |
-| [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited | The rule exists, but is read after the mistake |
+| [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited | The rule exists but is never read, or is read only at the start of the task |
 | [provenance.md](provenance.md) | Raw sources are append-only; every claim cites one | Confident wrong pages nobody can trace |
 | [search.md](search.md) | `vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
 | [lint.md](lint.md) | `vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |

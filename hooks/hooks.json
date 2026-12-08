@@ -1,0 +1,21 @@
+{
+  "description": "the-vault: session-start router and file-triggered rules. Silent in any project that is not inside a vault.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vault.js\" hook session-start", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vault.js\" hook pre-tool-use", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
