@@ -6,6 +6,7 @@ Work in progress. The v0.1 core runs and is tested (39 tests, plus live checks i
 
 ```bash
 git clone https://github.com/wbratz/the-vault.git && cd the-vault
+node bin/the-vault.js init ~/my-vault      # asks 3 questions, creates a vault that lints clean
 node bin/the-vault.js search "retry policy"   # from inside examples/demo-vault
 node bin/the-vault.js lint
 npm test
@@ -23,6 +24,7 @@ The goal: an agent session starts with a small router instead of a wall of conte
 - Rules injected when a matching file is edited
 - Provenance: every claim cites a source, raw sources are never edited
 - `the-vault search` and `the-vault lint`
+- `the-vault init`: a working vault in one command
 - Node, no native dependencies, one-line `npx` install
 
 ## Spec

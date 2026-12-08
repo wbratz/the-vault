@@ -8,11 +8,15 @@ import { search, formatResults } from '../src/search.js';
 import { lint, formatReport } from '../src/lint.js';
 import { installHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
+import { initVault, parseTypes } from '../src/init.js';
+import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
 
   search "<terms>" [--raw] [--limit N] [--json]   find pages
   lint                                            check structure, links, orphans, staleness
+  init [dir] [--name "X"] [--types a,b,c] [--hooks] [--no-git] [--yes]
+                                                  create a vault (asks questions in a terminal)
   install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
   hook <session-start|pre-tool-use>               run a hook (reads the host's JSON on stdin)
 
@@ -81,6 +85,41 @@ switch (cmd) {
     const findings = lint(root, config);
     process.stdout.write(formatReport(findings));
     process.exit(findings.some((f) => f.level === 'error') ? 1 : 0);
+    break;
+  }
+  case 'init': {
+    const yes = !!flag(args, '--yes') || !process.stdin.isTTY;
+    const wantHooks = !!flag(args, '--hooks');
+    const noGit = !!flag(args, '--no-git');
+    let name = option(args, '--name');
+    let types = option(args, '--types');
+    const dir = args[0] || '.';
+    const self = fileURLToPath(import.meta.url);
+    let hooks = wantHooks;
+    try {
+      if (!yes) {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        const base = path.basename(path.resolve(dir));
+        name = name || (await rl.question(`Vault name [${base}]: `)).trim() || base;
+        types = types || (await rl.question('Page types, comma-separated [concept, decision, runbook, reference]: ')).trim() || null;
+        if (!wantHooks) hooks = !/^n/i.test((await rl.question('Install the Claude Code hooks in this vault? Skip if you use the plugin. [Y/n]: ')).trim());
+        rl.close();
+      }
+      let bin;
+      if (hooks) {
+        if (self.includes(`${path.sep}_npx${path.sep}`)) {
+          process.stderr.write('Hooks skipped: this copy lives in the npx cache. Install globally (npm i -g the-vault), then run `the-vault install` in the vault.\n');
+          hooks = false;
+        } else {
+          bin = vaultCommand(self);
+        }
+      }
+      const r = initVault({ dir, name: name || undefined, types: types ? parseTypes(types) : undefined, hooks, bin, git: !noGit });
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n`);
+    } catch (e) {
+      process.stderr.write(`init failed: ${e.message}\n`);
+      process.exit(2);
+    }
     break;
   }
   case 'install': {

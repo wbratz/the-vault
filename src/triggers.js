@@ -50,7 +50,9 @@ export function loadTriggers(root, config) {
     const page = rel(root, file);
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const lines = text.split('\n');
-    for (const m of text.matchAll(TRIGGER_RE)) {
+    // Trigger comments shown inside code fences are documentation, not triggers: blank them, keep line numbers.
+    const scan = text.replace(/^(```|~~~)[\s\S]*?^\1/gm, (block) => block.replace(/[^\n]/g, ''));
+    for (const m of scan.matchAll(TRIGGER_RE)) {
       const attrs = parseAttrs(m[1]);
       const fail = (message) => problems.push({ page, message });
       if (!attrs.path) {

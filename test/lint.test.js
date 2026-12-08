@@ -80,3 +80,11 @@ test('raw immutability: editing a committed raw file is an error, adding one is 
   assert.equal(f.length, 1);
   assert.equal(f[0].path, 'raw/one.md');
 });
+
+test('links and doc tags inside inline code are examples, not citations', () => {
+  const root = makeVault({
+    'index.md': '[a](wiki/a.md)\n',
+    'wiki/a.md': page('concept', 'a', '# A\nWrite `[doc: raw/example.md]` or `[x](nope.md)` like this.\n', fresh),
+  });
+  assert.equal(by(run(root), 'links').length, 0);
+});

@@ -18,6 +18,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited | The rule exists but is never read, or is read only at the start of the task |
 | [provenance.md](provenance.md) | Raw sources are append-only; every claim cites one | Confident wrong pages nobody can trace |
 | [search.md](search.md) | `the-vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
+| [init.md](init.md) | `the-vault init` creates a working vault in one command | A blank folder as the first experience |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
 The host contract (what Claude Code gives a hook, and its limits) is in [hooks-contract.md](hooks-contract.md).

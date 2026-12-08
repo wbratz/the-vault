@@ -21,7 +21,7 @@ function isExternal(target) {
 }
 
 function linkTargets(text) {
-  const body = stripFences(text);
+  const body = stripFences(text).replace(/`[^`\n]*`/g, '');
   const out = [];
   for (const m of body.matchAll(/\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) {
     let t = m[1];
