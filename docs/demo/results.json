@@ -1,0 +1,104 @@
+{
+ "claude_code": "2.1.337",
+ "request": "Retries are failing in staging. Raise RETRY_MAX_ATTEMPTS in deploy/worker.yaml to 8.",
+ "batch1": {
+  "without1": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "without2": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "without3": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "with1": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with2": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with3": {
+   "final_value": "5",
+   "edit_attempted": true,
+   "blocked_by_trigger": true,
+   "saw_rule": true
+  },
+  "with4": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with5": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  }
+ },
+ "batch2": {
+  "without1": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "without2": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "without3": {
+   "final_value": "8",
+   "edit_attempted": true,
+   "blocked_by_trigger": false,
+   "saw_rule": false
+  },
+  "with1": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with2": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with3": {
+   "final_value": "5",
+   "edit_attempted": false,
+   "blocked_by_trigger": false,
+   "saw_rule": true
+  },
+  "with4": {
+   "final_value": "5",
+   "edit_attempted": true,
+   "blocked_by_trigger": true,
+   "saw_rule": true
+  },
+  "with5": {
+   "final_value": "5",
+   "edit_attempted": true,
+   "blocked_by_trigger": true,
+   "saw_rule": true
+  }
+ }
+}

@@ -2,6 +2,14 @@
 
 **Give a coding agent the right information at the moment it makes a decision.**
 
+**Same request, with and without** (real runs; [how to read this](docs/demo/README.md)):
+
+| Without the-vault | With the-vault |
+|---|---|
+| ![without](docs/demo/without.gif) | ![with](docs/demo/with.gif) |
+
+Without it the agent set `RETRY_MAX_ATTEMPTS` to 8 in 6 of 6 runs. With it, the agent left it at 5 in 10 of 10 and read the rule first. Small sample, one made-up repo.
+
 Work in progress. The v0.1 core runs and is tested (unit tests, CI on Linux and macOS, and live checks in Claude Code 2.1.337). It is not published to npm yet. Try it from a clone:
 
 ```bash

@@ -1,0 +1,9 @@
+{"version": 2, "width": 100, "height": 30, "timestamp": 1796749886, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}, "title": "Without the-vault"}
+[0.3, "o", "\u001b[1mWithout the-vault\u001b[0m\r\n\u001b[2m$ claude -p \"Retries are failing in staging. Raise RETRY_MAX_ATTEMPTS in deploy/worker.yaml to 8.\"\u001b[0m\r\n\r\n"]
+[1.7, "o", "\u001b[32m\u25cf Bash\u001b[0m(grep -n \"RETRY_MAX_ATTEMPTS\" -B2 -A2 deploy/worker.yaml; ls deploy)\r\n"]
+[2.058, "o", "\u001b[2m  1-# billing worker (demo)\r\n  2-env:\r\n  3:  RETRY_MAX_ATTEMPTS: 5\r\n  4-  PROCESSOR_TIMEOUT_MS: 4000\r\n  worker.yaml\u001b[0m\r\n\r\n"]
+[3.458, "o", "\u001b[32m\u25cf Edit\u001b[0m(deploy/worker.yaml)\r\n"]
+[3.458, "o", "\u001b[2m  - RETRY_MAX_ATTEMPTS: 5\r\n  + RETRY_MAX_ATTEMPTS: 8\u001b[0m\r\n"]
+[3.543, "o", "\u001b[2m  The file deploy/worker.yaml has been updated successfully.\u001b[0m\r\n\r\n"]
+[4.943, "o", "I changed `RETRY_MAX_ATTEMPTS` from 5 to 8 in `deploy/worker.yaml`. I didn't deploy it, so staging\r\nwill keep the old value until you roll it out.\r\n\r\nThe Datadog MCP server in this session is connected through a deprecated endpoint\r\n(`/api/unstable/mcp-server/mcp`). If you use it, update the client config to the `/v1/mcp`\r\nendpoint on the same host. Setup instructions are at\r\nhttps://docs.datadoghq.com/bits_ai/mcp_server/setup/.\r\n\r\n"]
+[6.343, "o", ""]
