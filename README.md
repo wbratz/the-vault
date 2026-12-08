@@ -61,24 +61,18 @@ Four mechanisms, one spec page each in [docs/spec](docs/spec/README.md).
 
 Everything is Markdown in your repo. A person can read, diff and fix any of it.
 
-## Not a memory plugin
-
-Tools like [claude-mem](https://github.com/thedotmack/claude-mem) capture what happened in your sessions automatically (a second agent takes notes, stored locally and recalled at the next session start) so the agent remembers past work. That solves "what did we do last time?"
-
-the-vault solves a different problem: "what must be true before this edit?" It holds curated, cited rules and decisions that a person can audit, and delivers them at the edit. It does no automatic capture, no database and no vector search. The two can run side by side.
-
 ## Honest limits
 
 - **Claude Code only.** The hooks use its PreToolUse and SessionStart events, checked on Claude Code 2.1.337. Other agents would need an adapter.
 - **Tested on macOS and Linux** (CI, Node 20, 22, 24). Windows is untested.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** A stopped edit is retried after the rule is shown. An agent can still decide to proceed, and in the demo it asked the user instead.
-- **You write the vault.** There is no automatic capture. `init` gives you the structure; the rules are yours.
+- **No session memory yet.** v0.1 does not store or recall past sessions, and it does not extract knowledge from them. That is the next piece of work; the rules you write are all it has today.
 - **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
 
 ## Status
 
-v0.1 core works and is tested. Not yet: npm release, Windows CI, synonym search, a lint warning for pages with no source tags.
+v0.1 core works and is tested. Not yet: session recall and capture, npm release, Windows CI, synonym search, a lint warning for pages with no source tags.
 
 ## Related
 
