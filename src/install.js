@@ -20,9 +20,11 @@ export function installHooks(root, bin) {
   if (fs.existsSync(file)) settings = JSON.parse(fs.readFileSync(file, 'utf8'));
   settings.hooks = settings.hooks || {};
   for (const h of HOOKS) {
-    const groups = (settings.hooks[h.event] || []).filter(
-      (g) => !(g.hooks || []).some((x) => typeof x.command === 'string' && x.command.includes(`hook ${h.arg}`))
-    );
+    const ours = (x) => typeof x.command === 'string' && x.command.includes(`hook ${h.arg}`);
+    // Remove only our own entry; a group that also holds someone else's hook keeps it.
+    const groups = (settings.hooks[h.event] || [])
+      .map((g) => ({ ...g, hooks: (g.hooks || []).filter((x) => !ours(x)) }))
+      .filter((g) => g.hooks.length > 0);
     groups.push({ matcher: h.matcher, hooks: [{ type: 'command', command: `${bin} hook ${h.arg}`, timeout: 10 }] });
     settings.hooks[h.event] = groups;
   }
