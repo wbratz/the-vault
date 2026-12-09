@@ -18,6 +18,10 @@ import { tick, recentTranscripts } from '../src/tick.js';
 import { scheduleInstall, scheduleUninstall, scheduleStatus } from '../src/schedule.js';
 import { doctor, formatDoctor } from '../src/doctor.js';
 import { recordRoot, pointerFile } from '../src/config.js';
+import { loadRules, addRule, removeRule, rulesReport } from '../src/rules.js';
+import { promoteRules } from '../src/promote.js';
+import { routesCommand } from '../src/routes.js';
+import { stateDir } from '../src/triggers.js';
 import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
@@ -38,6 +42,9 @@ const HELP = `the-vault <command>
   route [--dry-run]                               move inbox/ files into raw/
   lesson "<rule>" [--happened "<what>"]           queue a lesson from a correction
   lessons [--mine] [--drain]                      mine corrections from recent sessions / judge the queue into proposed.md
+  rules [list|add "<text>" (--session|--prompt <re>|--command <re>)|remove <id>|promote|report|off|on]
+                                                  standing rules shown at the moment they apply
+  routes [status|reset <name>|down <name> <why>]  tools marked down and what to use instead
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
@@ -206,6 +213,54 @@ switch (cmd) {
     const { root, config } = need();
     const r = routeInbox(root, config, { dryRun: !!flag(args, '--dry-run') });
     process.stdout.write(`scanned=${r.scanned} routed=${r.routed} needs_review=${r.needsReview} skipped=${r.skipped}\n${r.details.map((d) => '  ' + d).join('\n')}${r.details.length ? '\n' : ''}`);
+    break;
+  }
+  case 'rules': {
+    const sub = args.shift() || 'list';
+    const { root, config } = need();
+    if (sub === 'list') {
+      const rs = loadRules(root, config);
+      process.stdout.write(rs.length ? rs.map((r) => `${r.id}  [${r.when.session ? 'session' : r.when.prompt ? `prompt /${r.when.prompt}/` : `command /${r.when.command}/`}]  ${r.text}`).join('\n') + '\n' : 'no rules yet (they are promoted from lessons by `tick`, or add one with `rules add`)\n');
+    } else if (sub === 'add') {
+      const p = option(args, '--prompt');
+      const c = option(args, '--command');
+      const ses = !!flag(args, '--session');
+      const text = args.join(' ').trim();
+      if (!text || [p, c, ses].filter(Boolean).length !== 1) {
+        process.stderr.write('usage: the-vault rules add "<rule>" (--session | --prompt "<regex>" | --command "<regex>")\n');
+        process.exit(2);
+      }
+      try {
+        const r = addRule(root, config, { text, when: ses ? { session: true } : p ? { prompt: p } : { command: c }, source: 'manual' });
+        process.stdout.write(`added ${r.id}\n`);
+      } catch (e) {
+        process.stderr.write(`${e.message}\n`);
+        process.exit(2);
+      }
+    } else if (sub === 'remove') {
+      process.stdout.write(removeRule(root, config, args[0] || '') ? 'removed\n' : 'no such rule\n');
+    } else if (sub === 'promote') {
+      const r = promoteRules(root, config, { dryRun: !!flag(args, '--dry-run') });
+      process.stdout.write(`considered=${r.considered} promoted=${r.promoted.length} held=${r.held.length} refused=${r.refused.length}\n${[...r.promoted.map((x) => `+ ${x}`), ...r.held.map((x) => `held: ${x}`), ...r.refused.map((x) => `refused: ${x}`), ...r.errors.map((x) => `error: ${x}`)].join('\n')}${r.promoted.length + r.held.length + r.refused.length + r.errors.length ? '\n' : ''}`);
+    } else if (sub === 'report') {
+      const rows = rulesReport(root, config);
+      process.stdout.write(rows.length ? rows.map((r) => `${r.id}  shown ${r.shown}× in ${r.sessions} session(s)  (${r.source}, ${r.added})`).join('\n') + '\n' : 'no rules\n');
+    } else if (sub === 'off' || sub === 'on') {
+      const f = path.join(stateDir(), 'rules-off');
+      if (sub === 'off') {
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, '');
+      } else fs.rmSync(f, { force: true });
+      process.stdout.write(`rules ${sub}\n`);
+    } else {
+      process.stderr.write('usage: the-vault rules [list|add|remove|promote|report|off|on]\n');
+      process.exit(2);
+    }
+    break;
+  }
+  case 'routes': {
+    const { root, config } = need();
+    process.stdout.write(routesCommand(root, config, args));
     break;
   }
   case 'lesson': {

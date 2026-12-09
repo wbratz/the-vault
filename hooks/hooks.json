@@ -1,5 +1,5 @@
 {
-  "description": "the-vault: session-start router, file-triggered rules, recall of recent sessions, and a one-line note of what each turn was given. Uses the vault your folder is inside, else your default vault (set by `the-vault init`); silent when there is none. VAULT_OFF=1 turns it off.",
+  "description": "the-vault: session-start router, file-triggered rules, standing rules, tool routes, recall of recent sessions, and a one-line note of what each turn was given. Uses the vault your folder is inside, else your default vault (set by `the-vault init`); silent when there is none. VAULT_OFF=1 turns it off.",
   "hooks": {
     "SessionStart": [
       {
@@ -25,9 +25,25 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook post-tool-use", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook post-tool-use-failure", "timeout": 10 }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit",
+        "matcher": "Write|Edit|MultiEdit|Bash|mcp__.*",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook pre-tool-use", "timeout": 10 }
         ]

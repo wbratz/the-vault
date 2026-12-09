@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { downLines } from './routes.js';
 
 export const DEFAULT_RULES = [
   'Never say something is "not documented" or "doesn\'t exist" without searching the vault first: `{cmd} search "<terms>"`.',
@@ -17,7 +18,7 @@ export const DEFAULT_RULES = [
  * @param {string} [cmd] how to run the CLI, shown in the rules
  * @returns {string}
  */
-export function renderRouter(root, config, cmd = 'the-vault') {
+export function renderRouter(root, config, cmd = 'the-vault', env = process.env) {
   const rules = (Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES).map((r) =>
     r.replaceAll('{cmd}', cmd)
   );
@@ -33,6 +34,8 @@ export function renderRouter(root, config, cmd = 'the-vault') {
   if (open.length) {
     lines.push('Open these, in order:', ...open.map((f) => `- ${f}`), '');
   }
+  const down = env === null ? [] : downLines(root, config, env);
+  if (down.length) lines.push(...down, '');
   lines.push(`Pages are not inlined. Open what the task needs; \`${cmd} search\` finds the rest.`);
   return lines.join('\n');
 }

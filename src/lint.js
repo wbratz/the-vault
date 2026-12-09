@@ -5,6 +5,8 @@ import { walk, rel } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { renderRouter } from './router.js';
 import { loadTriggers } from './triggers.js';
+import { loadRoutes } from './routes.js';
+import { rulesFile, checkWhen } from './rules.js';
 
 /** @typedef {{level: 'error'|'warning', check: string, path: string, message: string}} Finding */
 
@@ -130,6 +132,26 @@ export function lint(root, config, opts = {}) {
   // Triggers
   for (const prob of loadTriggers(root, config).problems) {
     add('error', 'triggers', prob.page, prob.message);
+  }
+
+  for (const prob of loadRoutes(root, config).problems) {
+    add('error', 'routes', prob.page, prob.message);
+  }
+
+  // Standing rules
+  const rf = rulesFile(root, config);
+  if (fs.existsSync(rf)) {
+    try {
+      const j = JSON.parse(fs.readFileSync(rf, 'utf8'));
+      const ids = new Set();
+      for (const r of Array.isArray(j) ? j : j.rules || []) {
+        const bad = !r || !r.id || !r.text ? 'a rule needs id and text' : checkWhen(r.when) || (ids.has(r.id) ? `duplicate id ${r.id}` : null);
+        if (bad) add('error', 'rules', rel(root, rf), `${r && r.id ? r.id + ': ' : ''}${bad}`);
+        if (r && r.id) ids.add(r.id);
+      }
+    } catch (e) {
+      add('error', 'rules', rel(root, rf), `not valid JSON (${e.message})`);
+    }
   }
 
   return findings;

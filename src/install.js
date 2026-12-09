@@ -3,7 +3,9 @@ import path from 'node:path';
 
 const HOOKS = [
   { event: 'SessionStart', matcher: '', arg: 'session-start' },
-  { event: 'PreToolUse', matcher: 'Write|Edit|MultiEdit', arg: 'pre-tool-use' },
+  { event: 'PreToolUse', matcher: 'Write|Edit|MultiEdit|Bash|mcp__.*', arg: 'pre-tool-use' },
+  { event: 'PostToolUse', matcher: 'mcp__.*', arg: 'post-tool-use' },
+  { event: 'PostToolUseFailure', matcher: 'mcp__.*', arg: 'post-tool-use-failure' },
   { event: 'UserPromptSubmit', matcher: '', arg: 'user-prompt-submit' },
   { event: 'Stop', matcher: '', arg: 'stop' },
 ];

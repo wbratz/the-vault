@@ -7,10 +7,22 @@ const TRIGGER_RE = /<!--\s*vault:trigger\s+([\s\S]*?)-->/g;
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*$/;
 
 /** @param {string} s */
-function parseAttrs(s) {
+export function parseAttrs(s) {
   const attrs = {};
-  for (const m of s.matchAll(/(\w+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+  for (const m of s.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
   return attrs;
+}
+
+/**
+ * A shell command with the text that is not a command removed: heredoc bodies and quoted strings that hold a
+ * space (commit messages, PR bodies, echo text). A command that only mentions a word then does not match it.
+ * @param {string} cmd
+ */
+export function stripQuoted(cmd) {
+  let s = String(cmd || '');
+  s = s.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\b/g, ' ');
+  s = s.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => (/\s/.test(q) ? ' ' : q));
+  return s;
 }
 
 /**
@@ -18,7 +30,7 @@ function parseAttrs(s) {
  * or higher level. Trigger comments are removed.
  * @param {string[]} lines @param {number} start index of the heading line
  */
-function sectionFrom(lines, start) {
+export function sectionFrom(lines, start) {
   const level = lines[start].match(HEADING_RE)[1].length;
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i++) {
@@ -40,7 +52,7 @@ function sectionFrom(lines, start) {
  * Read every trigger declared in wiki pages.
  * @param {string} root @param {any} config
  * @returns {{triggers: Trigger[], problems: {page: string, message: string}[]}}
- * @typedef {{id: string, page: string, deliver: 'before'|'after', tools: RegExp, path: RegExp, text: string}} Trigger
+ * @typedef {{id: string, page: string, deliver: 'before'|'after', tools: RegExp, path: RegExp | null, command: RegExp | null, text: string}} Trigger
  */
 export function loadTriggers(root, config) {
   const triggers = [];
@@ -55,15 +67,17 @@ export function loadTriggers(root, config) {
     for (const m of scan.matchAll(TRIGGER_RE)) {
       const attrs = parseAttrs(m[1]);
       const fail = (message) => problems.push({ page, message });
-      if (!attrs.path) {
-        fail('trigger has no path="..."');
+      if (!attrs.path && !attrs.command) {
+        fail('trigger has no path="..." or command="..."');
         continue;
       }
       let toolsRe;
-      let pathRe;
+      let pathRe = null;
+      let commandRe = null;
       try {
-        toolsRe = new RegExp(`^(?:${attrs.tools || 'Write|Edit|MultiEdit'})$`);
-        pathRe = new RegExp(attrs.path);
+        toolsRe = new RegExp(`^(?:${attrs.tools || (attrs.command ? 'Bash' : 'Write|Edit|MultiEdit')})$`);
+        if (attrs.path) pathRe = new RegExp(attrs.path);
+        if (attrs.command) commandRe = new RegExp(attrs.command);
       } catch (e) {
         fail(`trigger has an invalid regex: ${e.message}`);
         continue;
@@ -95,6 +109,7 @@ export function loadTriggers(root, config) {
         page,
         tools: toolsRe,
         path: pathRe,
+        command: commandRe,
         text: sectionText,
       });
     }
@@ -151,17 +166,23 @@ function writeFired(sessionId, chosen, env) {
  * @returns {{deny: string | null, context: string | null} | null}
  */
 export function evaluateTriggers(input, root, config, env = process.env) {
-  const filePath = input.tool_input && (input.tool_input.file_path || input.tool_input.path);
-  if (!filePath || !input.tool_name) return null;
-  const cwd = input.cwd || root;
-  const abs = path.resolve(cwd, String(filePath));
-  const relPath = path.relative(cwd, abs).split(path.sep).join('/');
-  const { triggers } = loadTriggers(root, config);
+  if (!input.tool_name) return null;
   const sessionId = input.session_id || 'no-session';
+  const cwd = input.cwd || root;
+  const isBash = input.tool_name === 'Bash';
+  const filePath = input.tool_input && (input.tool_input.file_path || input.tool_input.path);
+  const cmd = isBash ? stripQuoted(input.tool_input && input.tool_input.command) : '';
+  if (isBash ? !cmd.trim() : !filePath) return null;
+  const abs = filePath ? path.resolve(cwd, String(filePath)) : '';
+  const relPath = filePath ? path.relative(cwd, abs).split(path.sep).join('/') : '';
+  const { triggers } = loadTriggers(root, config);
   const fired = readFired(sessionId, env);
-  const hits = triggers.filter(
-    (t) => !fired.includes(t.id) && t.tools.test(input.tool_name) && (t.path.test(relPath) || t.path.test(abs.split(path.sep).join('/')))
-  );
+  const hits = triggers.filter((t) => {
+    if (fired.includes(t.id) || !t.tools.test(input.tool_name)) return false;
+    if (t.command && !t.path) return isBash && t.command.test(cmd);
+    if (t.command && isBash && t.command.test(cmd)) return true;
+    return !!filePath && !!t.path && (t.path.test(relPath) || t.path.test(abs.split(path.sep).join('/')));
+  });
   if (!hits.length) return null;
   const max = Number(config.triggers.max_per_event) || 3;
   const before = hits.filter((t) => t.deliver === 'before');

@@ -13,6 +13,7 @@
 | `route` | `inbox/` → `raw/<category>/` ([inbox](inbox.md)) |
 | `integrate` | new raw sources → facts on pages ([integrate](integrate.md)) |
 | `lessons-drain` | queued corrections → proposals in `proposed.md` |
+| `rules` | well-evidenced lesson proposals → live standing rules ([rules](rules.md)) |
 | `hot` | rewrite the managed "Recent" block in `hot.md`: what was just learned, staged and queued |
 | `git` | commit the knowledge files; push if `git.push` |
 

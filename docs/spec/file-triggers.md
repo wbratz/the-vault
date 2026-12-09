@@ -53,14 +53,25 @@ For `before`:
 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<rule text>"}}
 ```
 
+## Command triggers
+
+A trigger can match a shell command instead of a file path:
+
+```markdown
+<!-- vault:trigger command="git push|gh pr create" section="## Before pushing" -->
+## Before pushing
+Run the tests first.
+```
+
+`tools` defaults to `Bash` when `command=` is given. The command is matched after heredoc bodies and quoted text that holds a space (commit messages, PR bodies, `echo` text) are removed, so a command that only mentions `git push` does not fire. It fires once per session like a path trigger, and `deliver="before"` works too. A trigger may carry both `path` and `command`. The hook matcher includes `Bash` (`the-vault install` sets it).
+
 ## Fail open
 
 Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A trigger problem is reported by `the-vault lint`, never by blocking an edit.
 
 ## Deferred
 
-- Writes made through shell commands (redirects, `sed -i`, scripts). Needs reliable parsing of what a command writes; v0.2.
-- Triggers on a command string (`command="..."`).
+- Writes made through shell commands (redirects, `sed -i`, scripts). Needs reliable parsing of what a command writes; a command trigger matches the command text, not what it writes.
 
 ## Open questions
 

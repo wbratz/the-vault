@@ -18,7 +18,9 @@ test('plugin hooks call the CLI through ${CLAUDE_PLUGIN_ROOT} and cover all thre
   const h = json('hooks/hooks.json').hooks;
   assert.match(h.SessionStart[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/the-vault\.js" hook session-start/);
   assert.match(h.PreToolUse[0].hooks[0].command, /hook pre-tool-use/);
-  assert.equal(h.PreToolUse[0].matcher, 'Write|Edit|MultiEdit');
+  assert.equal(h.PreToolUse[0].matcher, 'Write|Edit|MultiEdit|Bash|mcp__.*');
+  assert.match(h.PostToolUseFailure[0].hooks[0].command, /hook post-tool-use-failure/);
+  assert.match(h.Stop[0].hooks[0].command, /hook stop/);
   assert.match(h.UserPromptSubmit[0].hooks[0].command, /hook user-prompt-submit/);
 });
 
