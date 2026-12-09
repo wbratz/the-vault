@@ -22,11 +22,15 @@ import { loadRules, addRule, removeRule, rulesReport } from '../src/rules.js';
 import { promoteRules } from '../src/promote.js';
 import { routesCommand } from '../src/routes.js';
 import { stateDir } from '../src/triggers.js';
+import { loadVocabulary } from '../src/vocabulary.js';
+import { checkPage, autotag } from '../src/tags.js';
+import { elsewhereCommand } from '../src/elsewhere.js';
+import { pageIndex } from '../src/integrate.js';
 import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
 
-  search "<terms>" [--raw] [--limit N] [--json]   find pages
+  search "<terms>" [--raw] [--no-expand] [--limit N] [--json]   find pages
   recent [-k N] [--days D] [--scope repo] [--json]
                                                   what you just talked about: newest sessions, read live
   tick [--dry-run] [--no-git] [--catch-up]       the whole automatic loop once: learn, route, integrate, lessons, hot.md, commit
@@ -44,6 +48,9 @@ const HELP = `the-vault <command>
   lessons [--mine] [--drain]                      mine corrections from recent sessions / judge the queue into proposed.md
   rules [list|add "<text>" (--session|--prompt <re>|--command <re>)|remove <id>|promote|report|off|on]
                                                   standing rules shown at the moment they apply
+  terms                                           the vocabulary: terms, alternate names, what is below what
+  tag [--check <file>] [--dry-run]                check a page's frontmatter / tag untagged pages (runs claude -p)
+  elsewhere [<project>]                           every page that applies to a project (vault.yaml projects:)
   routes [status|reset <name>|down <name> <why>]  tools marked down and what to use instead
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks] [--schedule] [--no-git] [--yes]
@@ -103,6 +110,7 @@ switch (cmd) {
   }
   case 'search': {
     const raw = !!flag(args, '--raw');
+    const noExpand = !!flag(args, '--no-expand');
     const json = !!flag(args, '--json');
     const limit = option(args, '--limit');
     const query = args.join(' ').trim();
@@ -111,7 +119,7 @@ switch (cmd) {
       process.exit(2);
     }
     const { root, config } = need();
-    const results = search(root, config, query, { raw, limit: limit ? Number(limit) : undefined });
+    const results = search(root, config, query, { raw, expand: !noExpand, limit: limit ? Number(limit) : undefined });
     process.stdout.write(json ? JSON.stringify(results, null, 2) + '\n' : formatResults(results, query));
     break;
   }
@@ -256,6 +264,36 @@ switch (cmd) {
       process.stderr.write('usage: the-vault rules [list|add|remove|promote|report|off|on]\n');
       process.exit(2);
     }
+    break;
+  }
+  case 'terms': {
+    const { root, config } = need();
+    const pages = pageIndex(root, config);
+    const v = loadVocabulary(root, config, pages.map((p) => ({ rel: p.rel, about: p.about })));
+    process.stdout.write(
+      v.size
+        ? [...v.values()].map((t) => `${t.id}${t.kind ? ` [${t.kind}]` : ''}  ${t.def || ''}${t.alt.length ? `  also: ${t.alt.join(', ')}` : ''}${t.broader.length ? `  under: ${t.broader.join(', ')}` : ''}  (${t.pages.length} page${t.pages.length === 1 ? '' : 's'})`).join('\n') + '\n'
+        : 'no terms yet: tag pages with `about:` or list terms in vocabulary/terms.yaml\n'
+    );
+    break;
+  }
+  case 'tag': {
+    const check = option(args, '--check');
+    const { root, config } = need();
+    if (check) {
+      const text = fs.readFileSync(path.resolve(check), 'utf8');
+      const pages = pageIndex(root, config);
+      const issues = checkPage(text, config, loadVocabulary(root, config, pages.map((p) => ({ rel: p.rel, about: p.about }))));
+      process.stdout.write(issues.length ? issues.map((i) => `- ${i}`).join('\n') + '\n' : 'ok\n');
+      process.exit(issues.length ? 1 : 0);
+    }
+    const r = autotag(root, config, { dryRun: !!flag(args, '--dry-run') });
+    process.stdout.write(`untagged=${r.considered} tagged=${r.tagged.length} new_terms=${r.terms.length}\n${r.errors.map((e) => `error: ${e}`).join('\n')}${r.errors.length ? '\n' : ''}`);
+    break;
+  }
+  case 'elsewhere': {
+    const { root, config } = need();
+    process.stdout.write(elsewhereCommand(root, config, pageIndex(root, config), args[0]));
     break;
   }
   case 'routes': {

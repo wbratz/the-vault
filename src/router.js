@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { downLines } from './routes.js';
+import { routerLines } from './elsewhere.js';
+import { pageIndex } from './integrate.js';
 
 export const DEFAULT_RULES = [
   'Never say something is "not documented" or "doesn\'t exist" without searching the vault first: `{cmd} search "<terms>"`.',
@@ -18,7 +20,7 @@ export const DEFAULT_RULES = [
  * @param {string} [cmd] how to run the CLI, shown in the rules
  * @returns {string}
  */
-export function renderRouter(root, config, cmd = 'the-vault', env = process.env) {
+export function renderRouter(root, config, cmd = 'the-vault', env = process.env, cwd = null) {
   const rules = (Array.isArray(config.router.rules) ? config.router.rules.map(String) : DEFAULT_RULES).map((r) =>
     r.replaceAll('{cmd}', cmd)
   );
@@ -33,6 +35,10 @@ export function renderRouter(root, config, cmd = 'the-vault', env = process.env)
   ];
   if (open.length) {
     lines.push('Open these, in order:', ...open.map((f) => `- ${f}`), '');
+  }
+  if (cwd && config.projects && Object.keys(config.projects).length) {
+    const here = routerLines(root, config, pageIndex(root, config), cwd, cmd);
+    if (here.length) lines.push(...here, '');
   }
   const down = env === null ? [] : downLines(root, config, env);
   if (down.length) lines.push(...down, '');

@@ -8,6 +8,7 @@ import { runIntegrate, summaryLine as integrateLine } from './integrate.js';
 import { routeInbox, listStaged } from './inbox.js';
 import { mineLessons, drainLessons, appendPending, sessionLessonLine, readQueue } from './lessons.js';
 import { promoteRules } from './promote.js';
+import { autotag } from './tags.js';
 import { projectsDir, privateFile } from './recent.js';
 import { listTranscripts, kindOf, readPrivate, INTERACTIVE } from './transcripts.js';
 
@@ -143,6 +144,11 @@ export function tick(root, config, opts = {}) {
       if (config.lessons.exclude || opts.dryRun) return { line: opts.dryRun ? 'dry run' : 'off (lessons.exclude)' };
       const r = drainLessons(root, config, { runner: opts.runner, now });
       return { errors: r.errors, all_failed: r.batches > 0 && r.errors.length >= r.batches, line: `batches=${r.batches} proposals=${r.proposals} duplicates=${r.duplicates} noise=${r.noise} errors=${r.errors.length}` };
+    });
+    run('tags', () => {
+      if (opts.dryRun) return { line: 'dry run' };
+      const r = autotag(root, config, { runner: opts.runner, now });
+      return { errors: r.errors, all_failed: r.calls > 0 && r.errors.length >= r.calls, line: `untagged=${r.considered} tagged=${r.tagged.length} new_terms=${r.terms.length}` };
     });
     run('rules', () => {
       if (opts.dryRun) return { line: 'dry run' };

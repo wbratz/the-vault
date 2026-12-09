@@ -31,3 +31,7 @@ Drift (does a page still match the sources it cites), contradictions between pag
 ## Open questions
 
 - Should staleness use `verified` only, or fall back to mtime? mtime changes on any edit, so a typo fix looks like re-verification. Start with `verified`, fall back to mtime with a note.
+
+## Vocabulary, routes and rules
+
+`vocabulary`: problems in `vocabulary/*.yaml` and in `about` tags (see [ontology](ontology.md)). `routes`: a route with a bad regex or a missing section ([routes](routes.md)). `rules`: a `rules/rules.json` that is not valid, a rule with a bad `when`, or a duplicate id ([rules](rules.md)).

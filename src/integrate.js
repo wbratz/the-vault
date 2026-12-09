@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walk, rel as relTo, stateDir } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
-import { parseYaml } from './yaml.js';
+import { loadVocabulary, resolveTerm, norm, vocabText as vocabularyText } from './vocabulary.js';
 import { extract, BinaryUnavailable } from './llm.js';
 import { amendPage, ground, oneLine } from './amend.js';
 import { laneAction } from './authority.js';
@@ -151,39 +151,21 @@ export function pageIndex(root, config) {
     const type = fm.data.type ? String(fm.data.type) : null;
     const about = asList(fm.data.about);
     const heading = (fm.body.match(/^#\s+(.*)$/m) || [])[1] || path.basename(f, '.md');
-    pages.push({ rel: r, type, about, heading, action: laneAction(config, type, fm.data) });
+    pages.push({ rel: r, type, about, heading, applies: fm.data['applies-when'] ? asList(fm.data['applies-when']).join('; ') : '', action: laneAction(config, type, fm.data) });
   }
   return pages;
 }
 
-const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-
-/** The closed list of subject IDs: every `about` term on a curated page, plus `vocabulary.yaml` (`id: what it is`). */
+/** The closed list of subject IDs: every `about` term on a curated page plus the vocabulary files (see vocabulary.js). */
 export function vocabulary(root, config, pages = pageIndex(root, config)) {
-  /** @type {Map<string, {id: string, def: string, pages: string[]}>} */
-  const terms = new Map();
-  const add = (id) => {
-    const k = norm(id);
-    if (!terms.has(k)) terms.set(k, { id: String(id), def: '', pages: [] });
-    return terms.get(k);
-  };
-  try {
-    const y = parseYaml(fs.readFileSync(path.join(root, 'vocabulary.yaml'), 'utf8'));
-    if (y && typeof y === 'object') for (const [id, def] of Object.entries(y)) add(id).def = typeof def === 'string' ? def : '';
-  } catch {
-    /* none */
-  }
-  for (const p of pages) for (const a of p.about) add(a).pages.push(p.rel);
-  return terms;
+  return loadVocabulary(root, config, pages);
 }
 
 function vocabText(terms, pages) {
-  const head = new Map(pages.map((p) => [p.rel, p.heading]));
-  const rows = [...terms.values()].map((t) => `${t.id} | ${t.def || (t.pages.length ? `page: ${head.get(t.pages[0])}` : 'no page yet')}`);
-  return rows.join('\n') || '(no subjects yet: leave `about` empty and name the subject in `unmatched`)';
+  return vocabularyText(terms, new Map(pages.map((p) => [p.rel, p.heading])));
 }
 
-const resolveIds = (terms, ids) => [...new Set((ids || []).map((i) => (terms.get(norm(i)) || {}).id).filter(Boolean))];
+const resolveIds = (terms, ids) => [...new Set((ids || []).map((i) => (resolveTerm(terms, i) || {}).id).filter(Boolean))];
 
 // --------------------------------------------------------------------------- discover
 
@@ -268,20 +250,35 @@ function factQuery(fact, limit = 10) {
 }
 
 /** `[{page: [fact index]}, unplaced facts]`. No model. Each fact goes to ONE page: the best search match among pages tagged with its terms. */
-export function place(root, config, facts, pages) {
+export function place(root, config, facts, pages, vocab = null) {
+  // Names are canonical ids: an alternate label resolves to its term; with no vocabulary the name is its own id.
+  const canon = (a) => norm((vocab && (resolveTerm(vocab, a) || {}).id) || a);
   const byTerm = new Map();
   const main = new Map();
   for (const p of pages) {
     if (p.action !== 'apply' || !p.about.length) continue;
-    main.set(p.rel, norm(p.about[0]));
-    for (const a of p.about) (byTerm.get(norm(a)) || byTerm.set(norm(a), []).get(norm(a))).push(p.rel);
+    main.set(p.rel, canon(p.about[0]));
+    for (const a of p.about) (byTerm.get(canon(a)) || byTerm.set(canon(a), []).get(canon(a))).push(p.rel);
   }
   const map = {};
   const unplaced = [];
   facts.forEach((f, i) => {
-    const terms = (f.about || []).map(norm);
+    const terms = (f.about || []).map(canon);
     const cands = [];
     for (const t of terms) for (const c of byTerm.get(t) || []) if (!cands.includes(c)) cands.push(c);
+    // No page about the term itself: a page about a broader term (the taxonomy) is the next best home.
+    if (!cands.length && vocab) {
+      for (let up = terms.flatMap((t) => (vocab.get(t) || { broader: [] }).broader.map(norm)), seen = new Set(); up.length && !cands.length; ) {
+        const next = [];
+        for (const b of up) {
+          if (seen.has(b)) continue;
+          seen.add(b);
+          for (const c of byTerm.get(b) || []) if (!cands.includes(c)) cands.push(c);
+          next.push(...((vocab.get(b) || { broader: [] }).broader.map(norm)));
+        }
+        up = next;
+      }
+    }
     if (!cands.length) return unplaced.push(i);
     let ranked = [];
     const q = factQuery(f.fact);
@@ -420,7 +417,7 @@ export function runIntegrate(root, config, opts = {}) {
     if (srcFailed || (st.next_chunk || 0) < units.length) continue; // budget ran out or a call failed: resume next run
 
     st.status = 'amending';
-    const [pageMap, unplacedIdx] = place(root, config, st.facts, pages);
+    const [pageMap, unplacedIdx] = place(root, config, st.facts, pages, terms);
     st.facts_total = st.facts.length;
     if (st.unplaced === undefined) {
       st.unplaced = unplacedIdx.length;

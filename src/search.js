@@ -3,6 +3,7 @@ import path from 'node:path';
 import { walk, rel } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { sourceFiles } from './inbox.js';
+import { loadVocabulary, expandQuery } from './vocabulary.js';
 
 /**
  * Split text into lowercase search tokens. Splits on separators and case changes, and also keeps
@@ -50,7 +51,8 @@ function loadDocs(root, config, opts) {
     const fm = parseFrontmatter(text);
     const headings = [...fm.body.matchAll(/^#{1,6}\s+(.*)$/gm)].map((m) => m[1]);
     const title = headings[0] || path.basename(file, path.extname(file));
-    const about = asList(fm.data.about).join(' ');
+    const aboutList = asList(fm.data.about);
+    const about = aboutList.join(' ');
     const stat = fs.statSync(file);
     return {
       lane: lane.has(file) ? 'source' : wikiSet.has(file) ? 'wiki' : 'raw',
@@ -59,6 +61,7 @@ function loadDocs(root, config, opts) {
       title,
       verified: fm.data.verified ? String(fm.data.verified) : null,
       mtime: stat.mtimeMs,
+      aboutList,
       body: fm.body,
       tf: {
         title: count(tokenize(title)),
@@ -71,24 +74,13 @@ function loadDocs(root, config, opts) {
   });
 }
 
-/**
- * Rank pages for a query. Pages matching every term come first; remaining slots are filled with
- * pages matching any term, flagged `partial`.
- * @param {string} root @param {any} config @param {string} query
- * @param {{limit?: number, raw?: boolean, now?: number}} [opts]
- */
-export function search(root, config, query, opts = {}) {
-  const limit = opts.limit ?? 8;
-  const now = opts.now ?? Date.now();
-  const terms = [...new Set(tokenize(query))];
-  if (!terms.length) return [];
-  const docs = loadDocs(root, config, opts);
+/** Score every doc for one set of query terms. Returns `[{d, score, matched}]` for docs that match at least one term. */
+function scoreDocs(docs, terms) {
   const N = docs.length || 1;
   const avgLen = docs.reduce((a, d) => a + d.len, 0) / N;
   const df = new Map(terms.map((t) => [t, docs.filter((d) => hasTerm(d, t)).length]));
   const k = 1.2;
   const b = 0.75;
-
   const scored = [];
   for (const d of docs) {
     let score = 0;
@@ -103,10 +95,60 @@ export function search(root, config, query, opts = {}) {
     if (d.lane === 'source') score *= 0.6;
     if (matched) scored.push({ d, score, matched });
   }
-  const all = scored.filter((s) => s.matched === terms.length).sort((a, b2) => b2.score - a.score);
-  const some = scored.filter((s) => s.matched < terms.length).sort((a, b2) => b2.matched - a.matched || b2.score - a.score);
-  const picked = [...all, ...some].slice(0, limit);
-  return picked.map(({ d, score, matched }) => {
+  return scored;
+}
+
+/**
+ * Rank pages for a query. Pages matching every term come first; remaining slots are filled with
+ * pages matching any term, flagged `partial`. With `expand` (the default) each alternate name of a vocabulary
+ * term the query names is searched on its own and a page keeps its best score, so a page filed under one name is
+ * found by another; pages tagged with a named term or anything below it in the hierarchy are included. The
+ * returned array carries `notes` (a name that means two things here).
+ * @param {string} root @param {any} config @param {string} query
+ * @param {{limit?: number, raw?: boolean, now?: number, expand?: boolean}} [opts]
+ */
+export function search(root, config, query, opts = {}) {
+  const limit = opts.limit ?? 8;
+  const now = opts.now ?? Date.now();
+  const terms = [...new Set(tokenize(query))];
+  if (!terms.length) return Object.assign([], { notes: [] });
+  const docs = loadDocs(root, config, opts);
+
+  const byPath = new Map();
+  const take = (scored, total, via) => {
+    for (const { d, score, matched } of scored) {
+      const full = matched === total;
+      const cur = byPath.get(d.path);
+      // A full match beats a partial one; between equals the higher score wins.
+      if (!cur || (full && !cur.full) || (full === cur.full && score > cur.score)) byPath.set(d.path, { d, score, matched, total, full, via });
+    }
+  };
+  take(scoreDocs(docs, terms), terms.length, null);
+
+  let notes = [];
+  if (opts.expand !== false) {
+    const pages = docs.filter((d) => d.lane === 'wiki').map((d) => ({ rel: d.path, about: d.aboutList }));
+    const vocab = loadVocabulary(root, config, pages);
+    if (vocab.size) {
+      const ex = expandQuery(vocab, query);
+      notes = ex.notes;
+      for (const alt of ex.queries) {
+        const t = [...new Set(tokenize(alt))];
+        if (t.length) take(scoreDocs(docs, t), t.length, alt);
+      }
+      // Pages tagged with a named term (or one below it) are on topic even when the words differ.
+      const fullScores = [...byPath.values()].filter((x) => x.full).map((x) => x.score);
+      const floor = (fullScores.length ? Math.min(...fullScores) : 1) * 0.5;
+      for (const d of docs) {
+        if (ex.tagged.has(d.path) && !byPath.has(d.path)) byPath.set(d.path, { d, score: floor, matched: terms.length, total: terms.length, full: true, via: ex.tagged.get(d.path) });
+      }
+    }
+  }
+
+  const all = [...byPath.values()];
+  const full = all.filter((s) => s.full).sort((a, b2) => b2.score - a.score);
+  const some = all.filter((s) => !s.full).sort((a, b2) => b2.matched / b2.total - a.matched / a.total || b2.score - a.score);
+  const out = [...full, ...some].slice(0, limit).map(({ d, score, full: isFull, via }) => {
     const ageDays = Math.floor((now - (d.verified ? Date.parse(d.verified) || d.mtime : d.mtime)) / 86400000);
     return {
       path: d.path,
@@ -115,11 +157,13 @@ export function search(root, config, query, opts = {}) {
       title: d.title,
       verified: d.verified,
       score: Number(score.toFixed(3)),
-      partial: matched < terms.length,
+      partial: !isFull,
+      via: via || null,
       stale: ageDays > config.stale_days ? ageDays : null,
       snippets: snippets(d.body, terms),
     };
   });
+  return Object.assign(out, { notes });
 }
 
 function hasTerm(d, t) {
@@ -140,14 +184,16 @@ function snippets(body, terms) {
 
 /** @param {ReturnType<typeof search>} results @param {string} query */
 export function formatResults(results, query) {
+  const head = (results.notes || []).map((n) => `note: ${n}`);
   if (!results.length) {
-    return `no matches for "${query}": retry with the concept, the artifact name and the system name\n`;
+    return `${head.length ? head.join('\n') + '\n' : ''}no matches for "${query}": retry with the concept, the artifact name and the system name\n`;
   }
-  const lines = [];
+  const lines = [...head];
   for (const r of results) {
     const meta = [r.type ? `[${r.type}]` : '', r.title].filter(Boolean).join(' ');
     lines.push(`${r.path} ${meta}${r.partial ? '  (partial match)' : ''}`);
     const notes = [];
+    if (r.via) notes.push(`found via "${r.via}"`);
     if (r.lane === 'source') notes.push('source: not on a wiki page yet');
     if (r.verified) notes.push(`verified ${r.verified}`);
     if (r.stale) notes.push(`stale: ${r.stale}d old, re-check`);

@@ -8,6 +8,7 @@ import { kickCatchUp, lastTick } from './schedule.js';
 import { servedThisTurn, formatServed } from './served.js';
 import { rulesForPrompt, rulesForCommand, resetShown } from './rules.js';
 import { routeGate, routeObserve } from './routes.js';
+import { warnOnWrite } from './tags.js';
 
 /**
  * Handle one hook event. Fails open: any problem returns no output.
@@ -38,14 +39,14 @@ export function runHook(event, stdinText, env = process.env) {
       const t = lastTick(root);
       if (t && t.ok === false) extra = `\n\n⚠ the-vault: the last automatic run had failures (${t.summary}). See log.md, or run \`${cmd} doctor\`.`;
       if (input.source === 'compact') resetShown(input, env); // a compacted session lost the rules it was shown
-      return out('SessionStart', renderRouter(root, config, cmd, env) + extra);
+      return out('SessionStart', renderRouter(root, config, cmd, env, input.cwd || process.cwd()) + extra);
     }
     if (event === 'pre-tool-use') {
       const gate = routeGate(input, root, config, env);
       if (gate) return deny(gate.deny, 'This tool is marked down, so the call was stopped.');
       const r = evaluateTriggers(input, root, config, env);
       if (r && r.deny) return deny(r.deny);
-      const parts = [r && r.context, rulesForCommand(input, root, config, env)].filter(Boolean);
+      const parts = [r && r.context, rulesForCommand(input, root, config, env), warnOnWrite(input, root, config, env)].filter(Boolean);
       return parts.length ? out('PreToolUse', parts.join('\n\n---\n\n')) : none;
     }
     if (event === 'post-tool-use' || event === 'post-tool-use-failure') {

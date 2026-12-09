@@ -41,7 +41,7 @@ test('a tick routes a staged note, integrates it onto its page, refreshes hot.md
   const r = tick(root, config, { runner: model({ tags: [] }, amend), env: env(), noGit: true, now: new Date('2026-12-09T03:00:00Z') });
   assert.equal(r.busy, false);
   const names = r.steps.map((s) => s.name);
-  assert.deepEqual(names, ['learn', 'lessons-mine', 'route', 'integrate', 'lessons-drain', 'rules', 'hot', 'git']);
+  assert.deepEqual(names, ['learn', 'lessons-mine', 'route', 'integrate', 'lessons-drain', 'tags', 'rules', 'hot', 'git']);
   assert.ok(!fs.existsSync(path.join(root, 'inbox/notes-schedule.md')), 'moved out of the inbox');
   assert.ok(fs.existsSync(path.join(root, 'raw/notes/notes-schedule.md')));
   assert.match(fs.readFileSync(path.join(root, 'wiki/billing.md'), 'utf8'), /Invoices run at 02:00\./);

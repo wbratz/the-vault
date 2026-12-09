@@ -5,7 +5,7 @@ import { parseYaml } from './yaml.js';
 
 export const DEFAULTS = Object.freeze({
   types: ['concept', 'decision', 'runbook', 'reference', 'plan'],
-  dirs: { raw: 'raw', wiki: 'wiki', inbox: 'inbox', lessons: 'lessons', rules: 'rules' },
+  dirs: { raw: 'raw', wiki: 'wiki', inbox: 'inbox', lessons: 'lessons', rules: 'rules', vocabulary: 'vocabulary' },
   router: { rules: 'default', open: ['hot.md', 'index.md'], max_bytes: 2048 },
   triggers: { max_per_event: 3 },
   stale_days: 90,
@@ -14,6 +14,9 @@ export const DEFAULTS = Object.freeze({
   integrate: { exclude: false, max_calls: 30, max_facts: 40, page_facts: 12, chunk_chars: 24000, skip: [] },
   lessons: { exclude: false, max_calls: 6 },
   // Standing rules: shown at the moment they apply. `promote` turns well-evidenced lessons into rules by itself.
+  // Ontology: `projects` maps a folder you work in to the vocabulary terms it is about; `tags` is the autotag step.
+  projects: {},
+  tags: { exclude: false, max_calls: 25 },
   rules: { exclude: false, max_per_event: 6, promote: true, min_sessions: 2, max_calls: 6 },
   inbox: { routes: {}, categories: ['sources', 'notes'] },
   schedule: { at: '03:00', catch_up_hours: 6, stale_hours: 25 },

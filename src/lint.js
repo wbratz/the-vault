@@ -7,6 +7,7 @@ import { renderRouter } from './router.js';
 import { loadTriggers } from './triggers.js';
 import { loadRoutes } from './routes.js';
 import { rulesFile, checkWhen } from './rules.js';
+import { loadVocabulary, vocabularyProblems } from './vocabulary.js';
 
 /** @typedef {{level: 'error'|'warning', check: string, path: string, message: string}} Finding */
 
@@ -137,6 +138,14 @@ export function lint(root, config, opts = {}) {
   for (const prob of loadRoutes(root, config).problems) {
     add('error', 'routes', prob.page, prob.message);
   }
+
+  // Vocabulary, labels, hierarchy
+  const pageList = [];
+  for (const file of wikiFiles) {
+    const fm = parseFrontmatter(fs.readFileSync(file, 'utf8'));
+    if (fm.has && !fm.error) pageList.push({ rel: rel(root, file), about: asList(fm.data.about) });
+  }
+  for (const f of vocabularyProblems(root, config, loadVocabulary(root, config, pageList), pageList)) add(f.level, 'vocabulary', f.path, f.message);
 
   // Standing rules
   const rf = rulesFile(root, config);

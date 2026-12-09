@@ -30,3 +30,7 @@ wiki/decisions/retry-policy.md [decision] Retry policy for payments
 ## Open questions
 
 - Tokenization for code identifiers (`retry_policy` vs `retry policy`): split on separators and case changes, and index both forms.
+
+## Synonyms and hierarchy
+
+With a vocabulary ([ontology](ontology.md)), a query that names a term also runs each of its alternate names and returns a page's best score, and includes pages tagged with the term or anything below it. A result found through another name says `found via "<name>"`. `--no-expand` searches the words as typed.
