@@ -61,12 +61,14 @@ Say "remember that staging uses port 5433" in any session and it is filed. Ask f
 
 ## Try it
 
-Node 20 or newer, nothing to install but the repo. Not on npm yet, so from a clone:
+Node 20 or newer, no dependencies.
 
 ```bash
-git clone https://github.com/wbratz/the-vault.git && cd the-vault
-node bin/the-vault.js init ~/my-vault --hooks --schedule   # 3 questions, hooks and the daily job
+npm i -g the-vault
+the-vault init ~/my-vault --hooks --schedule   # 3 questions, hooks and the daily job
 ```
+
+Install it globally: the hooks and the daily job call the command, so an `npx` copy would vanish from under them.
 
 That's it. Open Claude Code anywhere and it uses that vault. Check the wiring any time:
 

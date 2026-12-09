@@ -401,7 +401,7 @@ switch (cmd) {
     const self = fileURLToPath(import.meta.url);
     let bin = option(args, '--bin');
     if (!bin && self.includes(`${path.sep}_npx${path.sep}`)) {
-      process.stderr.write('this copy lives in the npx cache and will disappear. Install it first (npm i -g github:wbratz/the-vault) and run `the-vault install`, or pass --bin "<command>".\n');
+      process.stderr.write('this copy lives in the npx cache and will disappear. Install it first (npm i -g the-vault) and run `the-vault install`, or pass --bin "<command>".\n');
       process.exit(2);
     }
     bin = bin || vaultCommand(self);
