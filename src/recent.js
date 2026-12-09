@@ -14,8 +14,9 @@ const NOT_PROMPT = ['<task-notification', '<bash-input', '<bash-stdout', '<bash-
 
 /** @typedef {{sessionId: string, cwd: string|null, repo: string|null, branch: string|null, title: string|null, lastPromptAt: string, prompts: string[], firstPrompt: string|null, lastReply: string|null}} Recent */
 
-/** Where Claude Code keeps transcripts. @param {NodeJS.ProcessEnv} env */
+/** Where Claude Code keeps transcripts. `VAULT_PROJECTS_DIR` overrides it. @param {NodeJS.ProcessEnv} env */
 export function projectsDir(env = process.env) {
+  if (env.VAULT_PROJECTS_DIR) return env.VAULT_PROJECTS_DIR;
   return path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
 }
 

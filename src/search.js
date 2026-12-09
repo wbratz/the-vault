@@ -31,7 +31,9 @@ function count(tokens) {
  */
 function loadDocs(root, config, opts) {
   const files = walk(path.join(root, config.dirs.wiki));
+  const learned = path.join(root, config.dirs.raw, 'session-knowledge');
   if (opts.raw) files.push(...walk(path.join(root, config.dirs.raw), ['.md', '.txt']));
+  else files.push(...walk(learned));
   return files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
@@ -40,6 +42,7 @@ function loadDocs(root, config, opts) {
     const about = asList(fm.data.about).join(' ');
     const stat = fs.statSync(file);
     return {
+      learned: file.startsWith(learned + path.sep),
       path: rel(root, file),
       type: fm.data.type ? String(fm.data.type) : null,
       title,
@@ -86,6 +89,7 @@ export function search(root, config, query, opts = {}) {
       const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
       score += (idf * (w * (k + 1))) / (w + k * (1 - b + (b * d.len) / avgLen));
     }
+    if (d.learned) score *= 0.6;
     if (matched) scored.push({ d, score, matched });
   }
   const all = scored.filter((s) => s.matched === terms.length).sort((a, b2) => b2.score - a.score);

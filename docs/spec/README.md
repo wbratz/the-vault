@@ -1,4 +1,4 @@
-# Spec (v0.2 draft)
+# Spec (v0.3 draft)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 
@@ -20,6 +20,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [search.md](search.md) | `the-vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
 | [init.md](init.md) | `the-vault init` creates a working vault in one command | A blank folder as the first experience |
 | [recall.md](recall.md) | `the-vault recent` and a hook that answers "what did we just talk about" from the live transcripts | Work in one session being invisible to the next |
+| [learn.md](learn.md) | `the-vault learn` stores a finished session's lasting knowledge in `raw/`, each item with a verified quote | A decision or gotcha known only to a session that is gone |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
 The host contract (what Claude Code gives a hook, and its limits) is in [hooks-contract.md](hooks-contract.md).
@@ -35,7 +36,7 @@ The host contract (what Claude Code gives a hook, and its limits) is in [hooks-c
 
 ## Not yet
 
-Storing what a session learned and placing it in the wiki, nightly ingest and compile, drift detection against sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
+Placing learned items on wiki pages, scheduled learning, nightly ingest and compile, drift detection against sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
 
 ## Layout of a vault
 

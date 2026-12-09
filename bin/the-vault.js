@@ -10,6 +10,7 @@ import { installHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
 import { initVault, parseTypes } from '../src/init.js';
 import { recent, render } from '../src/recent.js';
+import { pick, learnSession } from '../src/learn.js';
 import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
@@ -17,6 +18,8 @@ const HELP = `the-vault <command>
   search "<terms>" [--raw] [--limit N] [--json]   find pages
   recent [-k N] [--days D] [--scope repo] [--json]
                                                   what you just talked about: newest sessions, read live
+  learn <session-id> | --last | --settled [--dry-run] [--max N] [--any-repo] [--days D]
+                                                  store what a session learned in raw/session-knowledge (runs claude -p)
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
@@ -91,6 +94,57 @@ switch (cmd) {
     const exclude = process.env.CLAUDE_CODE_SESSION_ID || undefined;
     const rows = recent({ k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude });
     process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : render(rows, { days: days ? Number(days) : 3 }) + '\n');
+    break;
+  }
+  case 'learn': {
+    const dryRun = !!flag(args, '--dry-run');
+    const settled = !!flag(args, '--settled');
+    const last = !!flag(args, '--last');
+    const anyRepo = !!flag(args, '--any-repo');
+    const days = option(args, '--days');
+    const max = option(args, '--max');
+    const session = args[0];
+    if (!session && !settled && !last) {
+      process.stderr.write('usage: the-vault learn <session-id> | --last | --settled   (add --dry-run to see what would be read, without calling the model)\n');
+      process.exit(2);
+    }
+    const { root, config } = need();
+    let code = 0;
+    try {
+      const exclude = process.env.CLAUDE_CODE_SESSION_ID || undefined;
+      const files = pick(root, { session, settled, last, anyRepo, days: days ? Number(days) : undefined, exclude });
+      if (!files.length) {
+        process.stdout.write('no sessions to read (settled = idle 6 h, interactive, in this vault\'s repo, not private)\n');
+        break;
+      }
+      let learned = 0;
+      const cap = max ? Number(max) : 5;
+      for (const [id, file] of files) {
+        if (learned >= cap) {
+          process.stdout.write(`stopped at --max ${cap}; run again for the rest\n`);
+          break;
+        }
+        try {
+          const r = learnSession(root, config, file, { dryRun, minPrompts: settled ? 4 : 0 });
+          const tag = id.slice(0, 8);
+          if (r.skipped) process.stdout.write(`${tag}  skipped: ${r.skipped}\n`);
+          else if (r.dryRun) {
+            learned++;
+            process.stdout.write(`${tag}  ${r.repo || '?'}: would read turns ${r.from}-${r.upTo} of ${r.total} in ${r.chunks}${r.chunks < r.chunksTotal ? ` of ${r.chunksTotal}` : ''} model call(s), ${r.chars} characters\n`);
+          } else {
+            learned++;
+            process.stdout.write(`${tag}  ${r.repo || '?'}: kept ${r.kept} of ${r.extracted} (dropped ${r.dropped})${r.file ? ' -> ' + r.file : ''}${r.done ? '' : '; more turns remain, run again'}\n`);
+          }
+        } catch (e) {
+          code = 1;
+          process.stderr.write(`${id.slice(0, 8)}  failed: ${e.message}\n`);
+        }
+      }
+    } catch (e) {
+      process.stderr.write(`learn: ${e.message}\n`);
+      code = 2;
+    }
+    process.exit(code);
     break;
   }
   case 'lint': {

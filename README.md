@@ -30,6 +30,7 @@ cd examples/demo-vault
 node ../../bin/the-vault.js search "retry policy"
 node ../../bin/the-vault.js lint
 node ../../bin/the-vault.js recent       # your newest sessions, read live from Claude Code transcripts
+node ../../bin/the-vault.js learn --last --dry-run   # what would be stored from your last session (no model call)
 ```
 
 Hook it into Claude Code, from inside a vault:
@@ -45,7 +46,7 @@ The command is `the-vault`. `vault` and `vlt` are taken by other CLIs.
 
 ## How it works
 
-Five mechanisms, one spec page each in [docs/spec](docs/spec/README.md).
+Six mechanisms, one spec page each in [docs/spec](docs/spec/README.md).
 
 1. **Router.** A session starts with a small pointer list (512 bytes for the demo vault), not the pages themselves. The agent opens what it needs. ([router](docs/spec/router.md))
 2. **File triggers.** A page declares when it matters:
@@ -62,6 +63,8 @@ Five mechanisms, one spec page each in [docs/spec](docs/spec/README.md).
 
 5. **Recall.** Ask "what did we just talk about?" in any session and the agent is shown your newest other sessions (repo, branch, your last prompts, the last reply), read live from the transcripts with no setup and no LLM. `the-vault recent` prints the same list. ([recall](docs/spec/recall.md))
 
+6. **Learn.** `the-vault learn --last` reads a finished session and stores what should still be true next month (decisions, gotchas, conventions, how to run things) in `raw/session-knowledge/`, each with your exact words. Code checks every quote against the transcript and drops items with no reason, status, anything the diff already says, and anything a later turn reversed. `the-vault search` finds the result. ([learn](docs/spec/learn.md))
+
 Everything is Markdown in your repo, except recall, which reads Claude Code's own transcripts. A person can read, diff and fix any of it.
 
 ## Honest limits
@@ -70,13 +73,14 @@ Everything is Markdown in your repo, except recall, which reads Claude Code's ow
 - **Tested on macOS and Linux** (CI, Node 20, 22, 24). Windows is untested.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** A stopped edit is retried after the rule is shown. An agent can still decide to proceed, and in the demo it asked the user instead.
-- **Recall is episodic.** It shows what was said recently (three days by default), on this machine only. It does not yet turn a session's decisions and gotchas into wiki pages; the rules you write are what lasts.
+- **Recall is episodic.** It shows what was said recently (three days by default), on this machine only. What lasts is what `learn` stores and the pages you write.
+- **Learn stores sources, not wiki pages.** It spends model calls on your Claude account (`--dry-run` shows how many first), a quote proves the words were said and not that they are right, and a person still promotes items into curated pages. A decision reversed after a chunk boundary can survive.
 - **Recall reads your other sessions into this one.** Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
 - **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
 
 ## Status
 
-v0.2 works and is tested. Not yet: storing a session's knowledge as wiki pages, npm release, Windows CI, synonym search, a lint warning for pages with no source tags.
+v0.3 works and is tested. Not yet: placing learned items on wiki pages automatically, Windows CI, synonym search, a lint warning for pages with no source tags.
 
 ## Related
 

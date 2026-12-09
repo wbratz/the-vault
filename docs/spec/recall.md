@@ -34,7 +34,7 @@ This reads your other sessions' prompts and last replies into the current one, a
 
 ## Not in this page
 
-Storing what a session learned and placing it in the wiki. Recall is episodic and read live; extraction of lasting knowledge is a separate mechanism.
+Storing what a session learned: see [learn.md](learn.md). Recall is episodic and read live; learn keeps what lasts.
 
 ## Open questions
 
