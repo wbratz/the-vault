@@ -1,5 +1,5 @@
 {
-  "description": "the-vault: session-start router, file-triggered rules and recall of recent sessions. Silent in any project that is not inside a vault.",
+  "description": "the-vault: session-start router, file-triggered rules and recall of recent sessions. Uses the vault your folder is inside, else your default vault (set by `the-vault init`); silent when there is none. VAULT_OFF=1 turns it off.",
   "hooks": {
     "SessionStart": [
       {

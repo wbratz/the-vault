@@ -9,11 +9,14 @@ import {
   chunkTurns, verify, runLearn, dueSessions, parseFile, renderFile, applyReconcile, dedupe, loadState, keepForPages, quoteTurn, flaggedChange,
 } from '../src/learn.js';
 import { readSession, sessionWrites, sessionEdits, norm } from '../src/transcripts.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig as loadConfigRaw } from '../src/config.js';
+// These fixtures are two days old; the real default only reads sessions from the day the loop started.
+const loadConfig = (root) => { const c = loadConfigRaw(root); c.session_knowledge.since = '1960-01-01'; return c; };
 import { search } from '../src/search.js';
 import { lint } from '../src/lint.js';
 import { encodeCwd } from '../src/recent.js';
-import { makeVault } from './helpers.js';
+import { makeVault as baseVault } from './helpers.js';
+const makeVault = (files = {}) => baseVault({ 'vault.yaml': "types: [concept]\nsession_knowledge:\n  since: '1960-01-01'\n", ...files });
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'the-vault.js');
 const line = (o) => JSON.stringify(o);

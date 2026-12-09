@@ -72,8 +72,28 @@ export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {})
     const pid = Number((/pid=(\d+)/.exec(text) || [])[1]);
     const old = clock() - mtime > STALE_MS;
     if (old || !alive(pid)) {
+      // Steal by renaming to a name only we use, then check what we took. unlink() would let two waiters both
+      // judge the same stale lock, and the second delete a lock the first had just created.
+      const taken = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`;
       try {
-        fs.unlinkSync(file);
+        fs.renameSync(file, taken);
+        let got = '';
+        try {
+          got = fs.readFileSync(taken, 'utf8').trim();
+        } catch {
+          /* gone */
+        }
+        if (got === text) {
+          fs.unlinkSync(taken);
+        } else {
+          // We took a live lock someone else had just made: put it back if the slot is still free.
+          try {
+            fs.linkSync(taken, file);
+          } catch {
+            /* slot reused: the other holder keeps going; the lock file is advisory */
+          }
+          fs.rmSync(taken, { force: true });
+        }
       } catch {
         /* someone else stole it first */
       }

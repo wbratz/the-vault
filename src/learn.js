@@ -220,7 +220,7 @@ export function dueSessions(root, config, state, { now = Date.now(), env = proce
         bump('live');
         continue;
       }
-      if (sk.since && new Date(mtime).toISOString().slice(0, 10) < sk.since) {
+      if (new Date(mtime).toISOString().slice(0, 10) < sinceFloor(root, config, { now })) {
         bump('before_since');
         continue;
       }
@@ -533,6 +533,30 @@ function writeNew(root, config, sid, n, text, first, last) {
 const emptySummary = () => ({ due: 0, calls: 0, sessions_done: 0, files: [], items: 0, dropped: {}, skipped: {}, errors: [], remaining: 0, remaining_chunks: 0 });
 
 /**
+ * The earliest day a session may be read from: `session_knowledge.since`, else the day the loop first ran here.
+ * Without a floor the first automatic run would read every old session on the machine, in every project, and send
+ * it to a model without anyone having asked. `learn <id>` can still read an older session on request.
+ * @param {string} root @param {any} config @param {{now?: number, write?: boolean}} [o] @returns {string} YYYY-MM-DD
+ */
+export function sinceFloor(root, config, { now = Date.now(), write = false } = {}) {
+  const set = config.session_knowledge && config.session_knowledge.since;
+  if (set) return String(set);
+  const f = path.join(stateDir(root), 'first-run');
+  try {
+    const t = fs.readFileSync(f, 'utf8').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  } catch {
+    /* first run */
+  }
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (write) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, today + '\n');
+  }
+  return today;
+}
+
+/**
  * Read due sessions within the call budget. `runner` replaces the model (tests). Returns a summary.
  * @param {string} root @param {any} config
  * @param {{runner?: Function, dryRun?: boolean, only?: string|null, maxCalls?: number, now?: number, env?: NodeJS.ProcessEnv, dir?: string}} [opts]
@@ -547,6 +571,7 @@ export function runLearn(root, config, opts = {}) {
   let budget = opts.maxCalls ?? sk.max_calls;
   const state = loadState(root);
   const skipped = {};
+  if (!opts.dryRun) sinceFloor(root, config, { now, write: true });
   const due = dueSessions(root, config, state, { now, env, dir: opts.dir || projectsDir(env), only: opts.only || null, skipped });
   out.due = due.length;
   out.skipped = skipped;

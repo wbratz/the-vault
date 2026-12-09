@@ -289,7 +289,7 @@ switch (cmd) {
       } catch (e) {
         sched = `\n  schedule failed: ${e.message}. The session-start catch-up still runs the loop.`;
       }
-      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}${sched}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n`);
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}${sched}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n\nAutomatic learning: from today on, finished sessions in any project are read by your `claude` login and their lasting facts stored here. Older sessions are not touched. Limit it with `session_knowledge: {repos: [...]}` in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
     } catch (e) {
       process.stderr.write(`init failed: ${e.message}\n`);
       process.exit(2);

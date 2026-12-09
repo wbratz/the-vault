@@ -53,7 +53,11 @@ export function extract(prompt, opts) {
     }
     if (r.error && r.error.code === 'ENOENT') throw new BinaryUnavailable(cmd ? `could not run ${cmd}` : 'the `claude` program is not on PATH');
     if (r.error) throw new Error(`could not run the model: ${r.error.message}`);
-    if (r.status !== 0) throw new Error(`model exited ${r.status}: ${(r.stderr || r.stdout || '').slice(0, 300)}`);
+    if (r.status !== 0) {
+      const detail = (r.stderr || r.stdout || '').slice(0, 300);
+      const hint = !cmd && /log ?in|auth|credential|api key|401/i.test(detail) ? ' (is `claude` logged in? run `claude` once and sign in)' : '';
+      throw new Error(`model exited ${r.status}: ${detail}${hint}`);
+    }
     return envelope(r.stdout);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });

@@ -1,10 +1,11 @@
 import fs from 'node:fs';
+import { stateDir as stateDirOf } from './config.js';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 // The cadence-owned surface. Everything else (engine, config, README) is the person's, and an unattended
 // commit of half-finished edits to it is the surprise this must not create.
-export const KNOWLEDGE_PATHS = ['raw', 'wiki', 'inbox', 'lessons', 'hot.md', 'index.md', 'log.md', 'proposed.md', 'applied.md'];
+export const KNOWLEDGE_PATHS = ['raw', 'wiki', 'inbox', 'lessons', 'hot.md', 'index.md', 'log.md', 'proposed.md', 'applied.md', '.gitignore'];
 
 // GitHub rejects any pushed blob over 100 MB, even one a later commit deletes. Stay under with headroom: a live
 // session transcript grows between runs.
@@ -111,7 +112,17 @@ export function gitSync(root, config, { message = 'the-vault: tick', paths = KNO
   if (r.files > 0) {
     const ident = (k) => git(root, ['config', '--get', k], env).out.trim();
     const pre = ident('user.name') && ident('user.email') ? [] : ['-c', 'user.name=the-vault', '-c', 'user.email=the-vault@localhost'];
-    const c = git(root, [...pre, 'commit', '-q', '-m', message], env);
+    // Commit exactly the staged knowledge files. A bare `git commit` would also take anything else the person had
+    // already staged (engine, config, a half-written README); a pathspec limits it to the list below.
+    const list = path.join(stateDirOf(root), 'commit-paths');
+    fs.mkdirSync(path.dirname(list), { recursive: true });
+    fs.writeFileSync(list, names.out);
+    let c;
+    try {
+      c = git(root, [...pre, 'commit', '-q', '-m', message, '--pathspec-from-file=' + list, '--pathspec-file-nul'], env);
+    } finally {
+      fs.rmSync(list, { force: true });
+    }
     if (c.code !== 0) throw new Error(`git commit failed: ${c.out.trim()}`);
     r.committed = true;
   } else {

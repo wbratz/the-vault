@@ -18,10 +18,17 @@ export function installHooks(root, bin) {
   const dir = path.join(root, '.claude');
   const file = path.join(dir, 'settings.json');
   let settings = {};
-  if (fs.existsSync(file)) settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (fs.existsSync(file)) {
+    try {
+      settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (e) {
+      throw new Error(`${file} is not valid JSON (${e.message}). Nothing was changed; fix or remove it and run again.`);
+    }
+  }
   settings.hooks = settings.hooks || {};
   for (const h of HOOKS) {
-    const ours = (x) => typeof x.command === 'string' && x.command.includes(`hook ${h.arg}`);
+    // Ours: a command that runs the-vault (the bare command or its bin script) with exactly `hook <arg>`.
+    const ours = (x) => typeof x.command === 'string' && new RegExp(`the-vault(\\.js)?["']?\\s+hook\\s+${h.arg}(\\s|$)`).test(x.command);
     // Remove only our own entry; a group that also holds someone else's hook keeps it.
     const groups = (settings.hooks[h.event] || [])
       .map((g) => ({ ...g, hooks: (g.hooks || []).filter((x) => !ours(x)) }))

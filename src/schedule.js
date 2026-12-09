@@ -152,9 +152,10 @@ WantedBy=timers.target
 
 function cronBlock(root, args, at, c) {
   const { h, m } = parseAt(at);
-  const cmd = args.map(shq).join(' ');
-  const log = shq(path.join(c.logDir, 'tick.log'));
-  return [`# the-vault:${c.hash}`, `${m} ${h} * * * PATH=${shq(pathValue(c.home) + ':/usr/bin:/bin')} ${cmd} >> ${log} 2>&1`, `# the-vault:${c.hash}`].join('\n');
+  const pct = (t) => t.replace(/%/g, '\\%'); // cron turns an unescaped % into a newline
+  const cmd = pct(args.map(shq).join(' '));
+  const log = pct(shq(path.join(c.logDir, 'tick.log')));
+  return [`# the-vault:${c.hash}`, `${m} ${h} * * * PATH=${pct(shq(pathValue(c.home) + ':/usr/bin:/bin'))} ${cmd} >> ${log} 2>&1`, `# the-vault:${c.hash}`].join('\n');
 }
 
 function stripBlock(text, hash) {
@@ -235,7 +236,17 @@ export function scheduleInstall(root, opts) {
     write(path.join(c.unitDir, `${c.unit}.timer`), timer);
     exec('systemctl', ['--user', 'daemon-reload']);
     const r = exec('systemctl', ['--user', 'enable', '--now', `${c.unit}.timer`]);
-    if (!c.ok(r)) res.notes.push(`systemctl enable failed: ${String(r?.stderr || r?.error?.message || '').trim()}`);
+    if (!c.ok(r)) {
+      // `systemctl --user --version` works where there is no user bus (containers, WSL, ssh): fall back to cron.
+      res.notes.push(`systemctl enable failed (${String(r?.stderr || r?.error?.message || '').trim() || 'no user bus'}): used a crontab line instead.`);
+      for (const f of [path.join(c.unitDir, `${c.unit}.service`), path.join(c.unitDir, `${c.unit}.timer`)]) {
+        if (!dryRun) fs.rmSync(f, { force: true });
+        res.files = res.files.filter((x) => x !== f);
+      }
+      const text = stripBlock(readCrontab(c), c.hash);
+      const next = (text ? text + '\n' : '') + cronBlock(root, args, at, c);
+      if (!writeCrontab(c, next, res.commands, dryRun)) res.notes.push('crontab write failed');
+    }
   } else {
     const text = stripBlock(readCrontab(c), c.hash);
     const next = (text ? text + '\n' : '') + cronBlock(root, args, at, c);

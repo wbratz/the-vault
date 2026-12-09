@@ -4,7 +4,7 @@ import { walk, rel as relTo, stateDir } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { parseYaml } from './yaml.js';
 import { extract, BinaryUnavailable } from './llm.js';
-import { amendPage, ground } from './amend.js';
+import { amendPage, ground, oneLine } from './amend.js';
 import { laneAction } from './authority.js';
 import { search } from './search.js';
 import { parseFile, keepForPages, fileSid, HOME as SESSION_HOME } from './learn.js';
@@ -326,7 +326,9 @@ export function runIntegrate(root, config, opts = {}) {
   let due;
   if (opts.only) {
     const r = opts.only.replace(/^\.\//, '');
-    if (!fs.existsSync(path.join(root, r))) throw new Error(`no such file: ${r}`);
+    const abs = path.resolve(root, r);
+    if (abs !== path.resolve(root) && !abs.startsWith(path.resolve(root) + path.sep)) throw new Error(`not inside the vault: ${r}`);
+    if (!fs.existsSync(abs)) throw new Error(`no such file: ${r}`);
     due = [[r, stamp]];
   } else due = dueSources(root, config, state, { env });
   out.due = due.length;
@@ -522,7 +524,7 @@ function createPage(root, config, c, { runner, now, env }) {
   const type = allowed.includes(String(raw.type)) ? String(raw.type) : allowed.includes('reference') ? 'reference' : allowed[0];
   const [body] = ground(String(raw.markdown), evidence.replace(/^F\d+\. /gm, ''));
   if (!body.trim()) return null;
-  const title = String(raw.title || c.name).trim();
+  const title = oneLine(raw.title || c.name, 80) || oneLine(c.name, 80);
   const dir = path.join(root, config.dirs.wiki);
   fs.mkdirSync(dir, { recursive: true });
   let name = `${slug(title) || slug(c.name)}.md`;
@@ -533,7 +535,7 @@ function createPage(root, config, c, { runner, now, env }) {
   fs.writeFileSync(path.join(dir, name), text, { flag: 'wx' });
   const relPath = `${config.dirs.wiki}/${name}`;
   const index = path.join(root, 'index.md');
-  const line = `- [${title}](${relPath}): ${String(raw.line || '').trim() || 'added from session knowledge.'}`;
+  const line = `- [${title}](${relPath}): ${oneLine(raw.line, 160) || 'added from session knowledge.'}`;
   fs.appendFileSync(index, (fs.existsSync(index) ? '' : '# Index\n\n') + (fs.existsSync(index) && !fs.readFileSync(index, 'utf8').endsWith('\n') ? '\n' : '') + line + '\n');
   return { rel: relPath };
 }

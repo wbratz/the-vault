@@ -89,7 +89,18 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
 
   // schedule
   const st = scheduleStatus(root, { home, platform, run, env });
-  if (st.installed) add('ok', 'schedule', `${st.kind}${st.at ? ` at ${st.at}` : ''}`);
+  if (st.installed) {
+    add('ok', 'schedule', `${st.kind}${st.at ? ` at ${st.at}` : ''}`);
+    // A plugin update moves its version-keyed folder; the job then points at a script that is gone.
+    try {
+      const body = st.file ? fs.readFileSync(st.file, 'utf8') : '';
+      for (const m of body.matchAll(/(\/[^\s"'<>]*the-vault\.js)/g)) {
+        if (!fs.existsSync(m[1])) add('fail', 'schedule', `the job runs ${m[1]}, which no longer exists (plugin updated?); run \`the-vault schedule --install\` again`);
+      }
+    } catch {
+      /* unreadable job file: status already said installed */
+    }
+  }
   else add('warn', 'schedule', 'not installed: only the SessionStart catch-up keeps the loop running; run `the-vault schedule --install`');
 
   // last tick

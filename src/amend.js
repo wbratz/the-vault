@@ -48,6 +48,20 @@ const CODE = /`([^`\n]+)`/g;
 const NUMBER = /(?<![A-Za-z_\d])\d[\d,]*(?:\.\d+)?/g;
 const FACT_NO = /^F\d+\. /gm;
 
+/** Model text may not carry HTML comments (our markers live in them) or a `---` line (it would read as frontmatter). */
+export const clean = (t) => String(t).replace(/<!--[\s\S]*?-->/g, '').replace(/<!--/g, '').replace(/^\s*---+\s*$/gm, '');
+/** One safe line for a heading, a title or an index entry: no newlines, no link or HTML syntax. */
+export const oneLine = (t, max = 120) => clean(t).replace(/[\r\n]+/g, ' ').replace(/[\[\]()<>`|]/g, '').replace(/(^|\s)#+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+const WORD = /[a-z][a-z0-9_-]{3,}/g;
+const FILLER = new Set(['source', 'said', 'page', 'from', 'that', 'with', 'this', 'have', 'were', 'been', 'will', 'which', 'their', 'there', 'then', 'than', 'when', 'what']);
+/** Share of a bullet's content words that the facts also contain: free text the facts do not support scores low. */
+function support(unit, flatEvidence) {
+  const ws = (unit.toLowerCase().match(WORD) || []).filter((w) => !FILLER.has(w));
+  if (ws.length < 4) return 1; // too short to judge by words; the identifier checks still apply
+  return ws.filter((w) => flatEvidence.includes(w)).length / ws.length;
+}
+
 const numbers = (t) => new Set((String(t).match(NUMBER) || []).map((m) => m.replace(/,/g, '').replace(/\.$/, '')).map((n) => (/^\d+$/.test(n) ? n.replace(/^0+(?=\d)/, '') : n)));
 
 function units(markdown) {
@@ -70,8 +84,10 @@ export function ground(markdown, evidence) {
   const evTickets = new Set(evidence.match(TICKET) || []);
   const kept = [];
   const dropped = [];
-  for (const u of units(markdown)) {
+  for (const u of units(clean(markdown))) {
+    if (!/[a-z0-9]/i.test(u)) continue; // a bare bullet or rule left after cleaning
     const ok =
+      support(u, flat) >= 0.5 &&
       [...numbers(u)].every((n) => evNums.has(n)) &&
       (u.match(TICKET) || []).every((t) => evTickets.has(t)) &&
       [...u.matchAll(CODE)].every((m) => flat.includes(m[1].trim().toLowerCase()));
@@ -81,7 +97,8 @@ export function ground(markdown, evidence) {
 }
 
 function render(am, citations, stamp) {
-  const head = am.heading.trim() ? `## ${am.heading.trim().replace(/^#+/, '').trim()}` : '';
+  const h = oneLine(am.heading);
+  const head = h ? `## ${h}` : '';
   const cites = citations.map((c) => `\`${c}\``).join(', ');
   const prov = `*Auto-applied ${stamp} from a new source (the-vault integrate).${cites ? ` Sources: ${cites}.` : ''}*`;
   return `${BEGIN}\n${[head, am.markdown.trim(), prov].filter(Boolean).join('\n\n')}\n${END}\n`;

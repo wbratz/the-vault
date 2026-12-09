@@ -16,6 +16,8 @@
 | `hot` | rewrite the managed "Recent" block in `hot.md`: what was just learned, staged and queued |
 | `git` | commit the knowledge files; push if `git.push` |
 
+`git` commits exactly the knowledge files (`raw`, `wiki`, `inbox`, `lessons`, the control files, `.gitignore`) by pathspec; anything else you had staged stays staged.
+
 A step that fails is recorded and the run goes on. The result is stamped in `.the-vault/state.json` and appended to `log.md`. A second run while one is going exits quietly (`lock`). `--dry-run` reads and reports, writes nothing; `--no-git` skips the commit.
 
 ## What starts it

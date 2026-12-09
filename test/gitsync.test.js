@@ -33,7 +33,7 @@ test('commits only the scoped knowledge paths, never engine or config edits', ()
   write(root, 'src/engine.js', 'edit in progress');
   const r = gitSync(root, cfg, { message: 'tick: test' });
   assert.equal(r.committed, true);
-  assert.equal(r.files, 2);
+  assert.equal(r.files, 3); // wiki/a.md, hot.md and the .gitignore the run itself maintains
   assert.match(sh(root, 'log', '-1', '--format=%s'), /tick: test/);
   const tracked = sh(root, 'ls-files').split('\n');
   assert.ok(tracked.includes('wiki/a.md') && tracked.includes('hot.md'));

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { stateDir } from './config.js';
 import { acquireLock, CadenceBusy } from './lock.js';
 import { gitSync } from './gitsync.js';
-import { runLearn, summaryLine as learnLine, parseFile, HOME as SESSION_HOME } from './learn.js';
+import { runLearn, sinceFloor, summaryLine as learnLine, parseFile, HOME as SESSION_HOME } from './learn.js';
 import { runIntegrate, summaryLine as integrateLine } from './integrate.js';
 import { routeInbox, listStaged } from './inbox.js';
 import { mineLessons, drainLessons, appendPending, sessionLessonLine, readQueue } from './lessons.js';
@@ -37,12 +37,13 @@ function readJson(f) {
 }
 
 /** Interactive, in-scope transcripts touched in the last `days` days (what the lessons miner reads). */
-export function recentTranscripts(config, { days = 7, env = process.env, now = Date.now() } = {}) {
+export function recentTranscripts(root, config, { days = 7, env = process.env, now = Date.now() } = {}) {
   const sk = config.session_knowledge;
   const priv = readPrivate(privateFile(env));
+  const floor = sinceFloor(root, config, { now });
   const out = [];
   for (const [sid, file, mtime] of listTranscripts(projectsDir(env))) {
-    if (priv.has(sid) || mtime < now - days * 86400000) continue;
+    if (priv.has(sid) || mtime < now - days * 86400000 || new Date(mtime).toISOString().slice(0, 10) < floor) continue;
     try {
       const { entry, teammate, cwd } = kindOf(file);
       if (!INTERACTIVE.has(entry) || teammate) continue;
@@ -124,7 +125,7 @@ export function tick(root, config, opts = {}) {
     });
     run('lessons-mine', () => {
       if (config.lessons.exclude) return { line: 'off (lessons.exclude)' };
-      const r = mineLessons(root, config, { files: recentTranscripts(config, { env, now: now.getTime() }), now, dryRun: opts.dryRun, env });
+      const r = mineLessons(root, config, { files: recentTranscripts(root, config, { env, now: now.getTime() }), now, dryRun: opts.dryRun, env });
       return { line: `sessions=${r.sessions} signals=${r.signals} added=${r.added}` };
     });
     run('route', () => {
