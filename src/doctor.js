@@ -88,6 +88,9 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
     else add('warn', `hook ${event}`, `not found in .claude/settings.json or ~/.claude/settings.json (${what}); run \`the-vault install\``);
   }
 
+  const twice = hooks.filter(([event, needle]) => hookWired(settings[0], event, needle) && hookWired(settings[1], event, needle) && path.resolve(root) !== path.resolve(home));
+  if (twice.length) add('warn', 'hooks twice', `${twice.map((x) => x[0]).join(', ')} wired in both the vault and ~/.claude/settings.json, so they run twice in the vault; run \`the-vault install --global\` to keep only the global copy`);
+
   // schedule
   const st = scheduleStatus(root, { home, platform, run, env });
   if (st.installed) {

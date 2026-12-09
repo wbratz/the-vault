@@ -70,7 +70,9 @@ the-vault init ~/my-vault --hooks --schedule   # 3 questions, hooks and the dail
 
 Install it globally: the hooks and the daily job call the command, so an `npx` copy would vanish from under them.
 
-That's it. Open Claude Code anywhere and it uses that vault. Check the wiring any time:
+`--hooks` writes the hooks to `~/.claude/settings.json`, so every project's sessions use your vault. Use `--local-hooks` to limit them to sessions started inside the vault. Undo any time with `the-vault install --remove`.
+
+That's it. Open Claude Code in any project and it uses that vault. Check the wiring any time:
 
 ```bash
 the-vault doctor     # hooks, schedule, claude login, git, last run
@@ -144,7 +146,7 @@ Everything is Markdown in your repo, except recall, which reads Claude Code's ow
 
 ## Status
 
-v0.5: the whole loop is built and tested (214 tests). Not yet: Windows CI.
+v0.6: the whole loop is built and tested (219 tests). Not yet: Windows CI.
 
 ## Related
 

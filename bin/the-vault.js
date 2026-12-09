@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findRoot, loadConfig } from '../src/config.js';
 import { runHook } from '../src/hook.js';
 import { search, formatResults } from '../src/search.js';
 import { lint, formatReport } from '../src/lint.js';
-import { installHooks } from '../src/install.js';
+import { installHooks, installGlobalHooks, removeGlobalHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
 import { initVault, parseTypes } from '../src/init.js';
 import { recent, render } from '../src/recent.js';
@@ -55,9 +56,10 @@ const HELP = `the-vault <command>
   elsewhere [<project>]                           every page that applies to a project (vault.yaml projects:)
   routes [status|reset <name>|down <name> <why>]  tools marked down and what to use instead
   lint                                            check structure, links, orphans, staleness
-  init [dir] [--name "X"] [--types a,b,c] [--hooks] [--schedule] [--no-git] [--yes]
+  init [dir] [--name "X"] [--types a,b,c] [--hooks|--local-hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
-  install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
+  install [--global] [--bin "<command>"]          add the hooks: to the vault only, or --global to every project (~/.claude/settings.json)
+  install --remove                                take the hooks out of ~/.claude/settings.json
   hook <session-start|pre-tool-use|user-prompt-submit|stop>            run a hook (reads the host's JSON on stdin)
 
 Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
@@ -349,7 +351,8 @@ switch (cmd) {
   }
   case 'init': {
     const yes = !!flag(args, '--yes') || !process.stdin.isTTY;
-    const wantHooks = !!flag(args, '--hooks');
+    const localOnly = !!flag(args, '--local-hooks');
+    const wantHooks = !!flag(args, '--hooks') || localOnly;
     let wantSchedule = !!flag(args, '--schedule');
     const noGit = !!flag(args, '--no-git');
     let name = option(args, '--name');
@@ -363,7 +366,7 @@ switch (cmd) {
         const base = path.basename(path.resolve(dir));
         name = name || (await rl.question(`Vault name [${base}]: `)).trim() || base;
         types = types || (await rl.question('Page types, comma-separated [concept, decision, runbook, reference]: ')).trim() || null;
-        if (!wantHooks) hooks = !/^n/i.test((await rl.question('Install the Claude Code hooks in this vault? Skip if you use the plugin. [Y/n]: ')).trim());
+        if (!wantHooks) hooks = !/^n/i.test((await rl.question('Install the Claude Code hooks so every project uses this vault (writes ~/.claude/settings.json)? Skip if you use the plugin. [Y/n]: ')).trim());
         if (!wantSchedule) wantSchedule = !/^n/i.test((await rl.question('Run the automatic loop (learn from sessions, place facts on pages) every night? [Y/n]: ')).trim());
         rl.close();
       }
@@ -376,10 +379,15 @@ switch (cmd) {
           bin = vaultCommand(self);
         }
       }
-      const r = initVault({ dir, name: name || undefined, types: types ? parseTypes(types) : undefined, hooks, bin, git: !noGit });
+      const r = initVault({ dir, name: name || undefined, types: types ? parseTypes(types) : undefined, hooks: hooks && localOnly, bin, git: !noGit });
+      let globalHooks = null;
       let sched = '';
       try {
         if (!fs.existsSync(pointerFile())) recordRoot(r.root);
+        if (hooks && bin && !localOnly) {
+          recordRoot(r.root);
+          globalHooks = installGlobalHooks(r.root, bin, os.homedir());
+        }
         if (wantSchedule) {
           if (self.includes(`${path.sep}_npx${path.sep}`)) sched = '\n  schedule skipped: this copy lives in the npx cache. Install globally, then run `the-vault schedule --install` in the vault.';
           else {
@@ -390,7 +398,7 @@ switch (cmd) {
       } catch (e) {
         sched = `\n  schedule failed: ${e.message}. The session-start catch-up still runs the loop.`;
       }
-      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}${sched}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks} (only sessions started inside the vault get them)` : ''}${globalHooks ? `\n  hooks written to ${globalHooks.file}: every project's sessions now use this vault` : ''}${sched}\n\nNext: open Claude Code (in any project if you installed the hooks for every project, else inside the vault), read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
     } catch (e) {
       process.stderr.write(`init failed: ${e.message}\n`);
       process.exit(2);
@@ -398,6 +406,12 @@ switch (cmd) {
     break;
   }
   case 'install': {
+    if (flag(args, '--remove')) {
+      const r = removeGlobalHooks(os.homedir());
+      process.stdout.write(r.removed ? `hooks removed from ${r.file}\n` : `no the-vault hooks in ${r.file}\n`);
+      break;
+    }
+    const global = !!flag(args, '--global');
     const self = fileURLToPath(import.meta.url);
     let bin = option(args, '--bin');
     if (!bin && self.includes(`${path.sep}_npx${path.sep}`)) {
@@ -406,8 +420,18 @@ switch (cmd) {
     }
     bin = bin || vaultCommand(self);
     const { root } = need();
+    if (global) {
+      const before = (() => { try { return fs.readFileSync(pointerFile(), 'utf8').trim(); } catch { return ''; } })();
+      recordRoot(root);
+      const r = installGlobalHooks(root, bin, os.homedir());
+      process.stdout.write(`hooks written to ${r.file}: every project's sessions now use ${root}\n`);
+      if (r.removedLocal) process.stdout.write('removed the same hooks from the vault\'s own .claude/settings.json so none run twice\n');
+      if (before && path.resolve(before) !== path.resolve(root)) process.stdout.write(`the default vault was ${before}; it is now this one\n`);
+      process.stdout.write('undo: the-vault install --remove\n');
+      break;
+    }
     const file = installHooks(root, bin);
-    process.stdout.write(`hooks written to ${file}\n`);
+    process.stdout.write(`hooks written to ${file} (only sessions started inside the vault get them; for every project: the-vault install --global)\n`);
     break;
   }
   case '--version':

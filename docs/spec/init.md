@@ -6,8 +6,8 @@
 
 ## Behaviour
 
-- In a terminal it asks three questions: vault name, page types (default `concept, decision, runbook, reference`), and whether to install the Claude Code hooks (skip if you use the plugin). With `--yes`, or when stdin is not a terminal, it uses defaults and asks nothing.
-- Flags: `--name "X"`, `--types a,b,c`, `--hooks` (install hooks, opt-in when not asking), `--no-git`, `--yes`.
+- In a terminal it asks three questions: vault name, page types (default `concept, decision, runbook, reference`), and whether to install the Claude Code hooks for every project (skip if you use the plugin). With `--yes`, or when stdin is not a terminal, it uses defaults and asks nothing.
+- Flags: `--name "X"`, `--types a,b,c`, `--hooks` (install the hooks for every project, in `~/.claude/settings.json`; opt-in when not asking), `--local-hooks` (only sessions started inside the vault), `--no-git`, `--yes`.
 - Creates: `vault.yaml`, `index.md`, `hot.md`, `log.md`, `CLAUDE.md` (the rules for any agent), `.gitignore`, `raw/`, and `wiki/how-this-vault-works.md`, a starter page that explains the loop and shows how to add a page and a trigger.
 - Never overwrites. An existing `vault.yaml` is an error (exit 2); any other file that already exists is skipped and reported.
 - Runs `git init` unless the folder is already inside a git repository or `--no-git` is set. It never commits.

@@ -66,3 +66,31 @@ test('router hint names a command that works: node "<abs>" when vault is not on 
   const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
   assert.match(text, /node ".*bin\/the-vault\.js" search/);
 });
+
+test('init --hooks installs for every project, in a temp HOME only; install --remove undoes it', () => {
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-g-'));
+  const env = { ...process.env, HOME: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
+  const dir = path.join(tmp, 'v');
+  const r = run(['init', dir, '--yes', '--hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp });
+  assert.equal(r.status, 0, r.stderr);
+  const g = path.join(tmp, '.claude', 'settings.json');
+  assert.ok(fs.existsSync(g), 'home settings written');
+  assert.match(fs.readFileSync(g, 'utf8'), /hook session-start/);
+  assert.equal(fs.existsSync(path.join(dir, '.claude', 'settings.json')), false, 'not duplicated in the vault');
+  // a session from an unrelated folder finds the vault through the pointer
+  const elsewhere = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-else-'));
+  const h = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { encoding: 'utf8', env, cwd: elsewhere, input: '{}' });
+  assert.match(h.stdout, /the-vault router/);
+  const rm = run(['install', '--remove'], { env, cwd: tmp });
+  assert.match(rm.stdout, /hooks removed/);
+  assert.equal(fs.readFileSync(g, 'utf8').includes('the-vault'), false);
+});
+
+test('init --local-hooks keeps the hooks inside the vault and leaves the home alone', () => {
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-l-'));
+  const env = { ...process.env, HOME: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
+  const dir = path.join(tmp, 'v');
+  assert.equal(run(['init', dir, '--yes', '--local-hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp }).status, 0);
+  assert.ok(fs.existsSync(path.join(dir, '.claude', 'settings.json')));
+  assert.equal(fs.existsSync(path.join(tmp, '.claude', 'settings.json')), false);
+});

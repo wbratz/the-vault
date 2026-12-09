@@ -1,4 +1,4 @@
-# Spec (v0.5 draft)
+# Spec (v0.6 draft)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 
@@ -19,6 +19,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [provenance.md](provenance.md) | Raw sources are append-only; every claim cites one | Confident wrong pages nobody can trace |
 | [search.md](search.md) | `the-vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
 | [init.md](init.md) | `the-vault init` creates a working vault in one command | A blank folder as the first experience |
+| [install.md](install.md) | `the-vault install --global` puts the hooks in every project, `--remove` undoes it | Hooks that only fired inside the vault folder |
 | [recall.md](recall.md) | `the-vault recent` and a hook that answers "what did we just talk about" from the live transcripts | Work in one session being invisible to the next |
 | [learn.md](learn.md) | Stores each finished session's lasting knowledge in `raw/`, every item with a verified quote | A decision or gotcha known only to a session that is gone |
 | [integrate.md](integrate.md) | Appends new facts to the one page each bears on, with provenance, and writes new pages once two sources agree | Knowledge stranded in `raw/` |

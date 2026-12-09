@@ -42,3 +42,48 @@ test('reinstall is idempotent and leaves unrelated events alone', () => {
   assert.equal(commands(s, 'SessionStart').length, 1);
   assert.equal(commands(s, 'PreToolUse').length, 1);
 });
+
+import { installGlobalHooks, removeGlobalHooks } from '../src/install.js';
+
+test('global install writes the home settings, keeps other hooks, strips ours from the vault so none run twice', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-home-'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'my-stop' }] }] } }));
+  const root = settingsWith({});
+  installHooks(root, 'the-vault');
+  const r = installGlobalHooks(root, 'the-vault', home);
+  assert.equal(r.file, path.join(home, '.claude', 'settings.json'));
+  assert.equal(r.removedLocal, true);
+  const g = JSON.parse(fs.readFileSync(r.file, 'utf8'));
+  assert.equal(g.theme, 'dark');
+  assert.ok(commands(g, 'Stop').includes('my-stop'));
+  assert.ok(commands(g, 'Stop').includes('the-vault hook stop'));
+  assert.ok(commands(g, 'SessionStart').includes('the-vault hook session-start'));
+  assert.equal(read(root).hooks, undefined);
+  // idempotent
+  installGlobalHooks(root, 'the-vault', home);
+  const g2 = JSON.parse(fs.readFileSync(r.file, 'utf8'));
+  assert.equal(commands(g2, 'Stop').filter((c) => c.includes('hook stop')).length, 1);
+});
+
+test('remove takes out only our hooks and creates nothing when there are none', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-home-'));
+  assert.equal(removeGlobalHooks(home).removed, false);
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'my-stop' }] }] } }));
+  const root = settingsWith({});
+  installGlobalHooks(root, 'the-vault', home);
+  assert.equal(removeGlobalHooks(home).removed, true);
+  const g = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  assert.deepEqual(Object.keys(g.hooks), ['Stop']);
+  assert.deepEqual(commands(g, 'Stop'), ['my-stop']);
+});
+
+test('a global install refuses to touch an unparsable home settings file', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-home-'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{ nope');
+  assert.throws(() => installGlobalHooks(settingsWith({}), 'the-vault', home), /not valid JSON/);
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'), '{ nope');
+});
