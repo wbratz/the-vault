@@ -100,6 +100,7 @@ Each has one spec page in [docs/spec](docs/spec/README.md).
 | 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. Supersession: only where the session ended is kept. |
 | 📌 | **[Integrate](docs/spec/integrate.md)** | Places facts on the right page. Code supplies the provenance, authority is set per page type, and a new page needs two sources. |
 | 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
+| 🔗 | **[Cohesion](docs/spec/cohesion.md)** | Pages checked against each other: related pages get See-also links, and a contradiction is filed only when both quotes are really on their pages. |
 | 🗂️ | **[Ontology](docs/spec/ontology.md)** | A shared vocabulary: search finds a page by another name for the same thing, a session in a project is shown the pages that apply to it, and the tick tags new pages. |
 | 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, promoted by the tick and shown at the moment it applies (first message, a matching prompt, a matching command). |
 | 🚧 | **[Routes](docs/spec/routes.md)** | A tool that fails is marked down; calls are denied and the way around is shown. |
@@ -141,7 +142,7 @@ Everything is Markdown in your repo, except recall, which reads Claude Code's ow
 
 ## Status
 
-v0.4: the whole loop is built and tested (203 tests). Not yet: Windows CI, synonym search, a lint warning for pages with no source tags.
+v0.4: the whole loop is built and tested (214 tests). Not yet: Windows CI, synonym search, a lint warning for pages with no source tags.
 
 ## Related
 

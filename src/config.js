@@ -17,6 +17,7 @@ export const DEFAULTS = Object.freeze({
   // Ontology: `projects` maps a folder you work in to the vocabulary terms it is about; `tags` is the autotag step.
   projects: {},
   tags: { exclude: false, max_calls: 25 },
+  cohesion: { exclude: false, max_calls: 12, min_score: 0.18, link_min_score: 0.3, max_links: 5, min_confidence: 6 },
   rules: { exclude: false, max_per_event: 6, promote: true, min_sessions: 2, max_calls: 6 },
   inbox: { routes: {}, categories: ['sources', 'notes'] },
   schedule: { at: '03:00', catch_up_hours: 6, stale_hours: 25 },

@@ -9,6 +9,7 @@ import { routeInbox, listStaged } from './inbox.js';
 import { mineLessons, drainLessons, appendPending, sessionLessonLine, readQueue } from './lessons.js';
 import { promoteRules } from './promote.js';
 import { autotag } from './tags.js';
+import { runCohesion, summaryLine as cohesionLine } from './cohesion.js';
 import { projectsDir, privateFile } from './recent.js';
 import { listTranscripts, kindOf, readPrivate, INTERACTIVE } from './transcripts.js';
 
@@ -149,6 +150,11 @@ export function tick(root, config, opts = {}) {
       if (opts.dryRun) return { line: 'dry run' };
       const r = autotag(root, config, { runner: opts.runner, now });
       return { errors: r.errors, all_failed: r.calls > 0 && r.errors.length >= r.calls, line: `untagged=${r.considered} tagged=${r.tagged.length} new_terms=${r.terms.length}` };
+    });
+    run('cohesion', () => {
+      if (opts.dryRun) return { line: 'dry run' };
+      const r = runCohesion(root, config, { runner: opts.runner, now });
+      return { errors: r.errors, all_failed: r.checked > 0 && r.errors.length >= r.checked, line: cohesionLine(r) };
     });
     run('rules', () => {
       if (opts.dryRun) return { line: 'dry run' };

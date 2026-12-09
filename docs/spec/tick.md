@@ -14,6 +14,7 @@
 | `integrate` | new raw sources → facts on pages ([integrate](integrate.md)) |
 | `lessons-drain` | queued corrections → proposals in `proposed.md` |
 | `tags` | untagged pages → `about` and `type` in the frontmatter ([ontology](ontology.md)) |
+| `cohesion` | See-also links between related pages; contradictions to `proposed.md` ([cohesion](cohesion.md)) |
 | `rules` | well-evidenced lesson proposals → live standing rules ([rules](rules.md)) |
 | `hot` | rewrite the managed "Recent" block in `hot.md`: what was just learned, staged and queued |
 | `git` | commit the knowledge files; push if `git.push` |

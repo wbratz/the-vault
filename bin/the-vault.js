@@ -22,6 +22,7 @@ import { loadRules, addRule, removeRule, rulesReport } from '../src/rules.js';
 import { promoteRules } from '../src/promote.js';
 import { routesCommand } from '../src/routes.js';
 import { stateDir } from '../src/triggers.js';
+import { runCohesion, summaryLine as cohesionLine } from '../src/cohesion.js';
 import { loadVocabulary } from '../src/vocabulary.js';
 import { checkPage, autotag } from '../src/tags.js';
 import { elsewhereCommand } from '../src/elsewhere.js';
@@ -48,6 +49,7 @@ const HELP = `the-vault <command>
   lessons [--mine] [--drain]                      mine corrections from recent sessions / judge the queue into proposed.md
   rules [list|add "<text>" (--session|--prompt <re>|--command <re>)|remove <id>|promote|report|off|on]
                                                   standing rules shown at the moment they apply
+  cohesion [--dry-run] [--links-only]            pages against each other: See-also links, contradictions
   terms                                           the vocabulary: terms, alternate names, what is below what
   tag [--check <file>] [--dry-run]                check a page's frontmatter / tag untagged pages (runs claude -p)
   elsewhere [<project>]                           every page that applies to a project (vault.yaml projects:)
@@ -264,6 +266,12 @@ switch (cmd) {
       process.stderr.write('usage: the-vault rules [list|add|remove|promote|report|off|on]\n');
       process.exit(2);
     }
+    break;
+  }
+  case 'cohesion': {
+    const { root, config } = need();
+    const r = runCohesion(root, config, { dryRun: !!flag(args, '--dry-run'), linksOnly: !!flag(args, '--links-only') });
+    process.stdout.write(`${cohesionLine(r)}\n${r.errors.map((e) => `error: ${e}`).join('\n')}${r.errors.length ? '\n' : ''}`);
     break;
   }
   case 'terms': {
