@@ -142,7 +142,7 @@ Everything is Markdown in your repo, except recall, which reads Claude Code's ow
 
 ## Status
 
-v0.4: the whole loop is built and tested (214 tests). Not yet: Windows CI, synonym search, a lint warning for pages with no source tags.
+v0.5: the whole loop is built and tested (214 tests). Not yet: Windows CI.
 
 ## Related
 

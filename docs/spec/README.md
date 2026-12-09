@@ -1,4 +1,4 @@
-# Spec (v0.4 draft)
+# Spec (v0.5 draft)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 
