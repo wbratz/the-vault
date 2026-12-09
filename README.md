@@ -1,10 +1,28 @@
+<div align="center">
+
 # the-vault
 
-**Give a coding agent the right rule at the moment it makes a decision.**
+### Your coding agent's memory. It learns from every session on its own, and hands back the right rule at the moment it matters.
 
-Agents don't fail because the knowledge doesn't exist. They fail because it was filed somewhere they didn't look until the deploy broke. the-vault keeps your team's knowledge as plain, cited Markdown and hands the agent the one rule that applies when it is about to edit the file the rule is about.
+[![ci](https://github.com/wbratz/the-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/wbratz/the-vault/actions/workflows/ci.yml)
+![node](https://img.shields.io/badge/node-20%2B-3c873a)
+![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+![license](https://img.shields.io/badge/license-MIT-blue)
 
-## Same request, with and without
+**Tell one session something. Ask another one. It knows.**<br>
+Plain Markdown in your repo. No database, no server, no API key. Zero dependencies.
+
+</div>
+
+---
+
+## The problem
+
+Agents don't fail because the knowledge doesn't exist. They fail because it was in a Slack thread, a closed session, or a wiki page nobody opened until the deploy broke.
+
+the-vault closes that loop. It captures what happens in your sessions, files it as cited Markdown, and puts the one rule that applies in front of the agent at the moment it is about to act.
+
+## See it work
 
 Request: "Raise `RETRY_MAX_ATTEMPTS` to 8." The repo's vault says the value must stay at 5 or below. Real `claude -p` runs ([how to read this](docs/demo/README.md)):
 
@@ -19,68 +37,107 @@ Request: "Raise `RETRY_MAX_ATTEMPTS` to 8." The repo's vault says the value must
 
 One made-up repo, one blunt rule, a small sample. It shows the mechanism works, not that it helps on your codebase.
 
+## It runs itself
+
+You don't call it. Once installed, a daily job does this under one lock, and a session start heals it if your laptop slept through the schedule:
+
+```mermaid
+flowchart LR
+    S([Finished sessions]) --> L[learn]
+    L --> M[mine corrections]
+    N([Notes you told the agent]) --> R[route inbox]
+    M --> I[integrate onto wiki pages]
+    R --> I
+    I --> H[refresh hot.md]
+    H --> G[(git commit)]
+    G -. next session .-> A([Agent gets the right rule])
+```
+
+1. **Learn.** A finished session is read whole. Decisions, gotchas, conventions and how-to-run-it are kept, each with your exact words. Code checks every quote against the transcript and drops anything with no reason, anything that is only status, and anything a later turn reversed.
+2. **Place.** New facts are added to the wiki page they belong on, with a source tag. Pages that need a human's judgment are left for you. A new page appears only after two independent sources.
+3. **Deliver.** The next session starts with a short pointer list, gets "what did we just talk about?" answered from your other sessions, and gets a page's rule the moment it edits the file the rule is about.
+
+Say "remember that staging uses port 5433" in any session and it is filed. Ask for it in a fresh session and it is found.
+
 ## Try it
 
-Node 20 or newer, no dependencies. Not on npm yet, so from a clone:
+Node 20 or newer, nothing to install but the repo. Not on npm yet, so from a clone:
 
 ```bash
 git clone https://github.com/wbratz/the-vault.git && cd the-vault
-node bin/the-vault.js init ~/my-vault         # asks 3 questions, creates a vault that lints clean
-cd examples/demo-vault
-node ../../bin/the-vault.js search "retry policy"
-node ../../bin/the-vault.js lint
-node ../../bin/the-vault.js recent       # your newest sessions, read live from Claude Code transcripts
-node ../../bin/the-vault.js learn --last --dry-run   # what would be stored from your last session (no model call)
+node bin/the-vault.js init ~/my-vault --hooks --schedule   # 3 questions, hooks and the daily job
 ```
 
-Hook it into Claude Code, from inside a vault:
+That's it. Open Claude Code anywhere and it uses that vault. Check the wiring any time:
 
 ```bash
-npm i -g github:wbratz/the-vault
-the-vault install        # adds the hooks to .claude/settings.json
+the-vault doctor     # hooks, schedule, claude login, git, last run
+```
+
+Look around first with the bundled demo vault:
+
+```bash
+cd examples/demo-vault
+node ../../bin/the-vault.js search "retry policy"
+node ../../bin/the-vault.js recent                    # your newest sessions, read live
+node ../../bin/the-vault.js learn --last --dry-run    # what would be kept, no model call
+node ../../bin/the-vault.js tick --dry-run            # the whole loop, writes nothing
 ```
 
 Or try it for one session without installing: `claude --plugin-dir /path/to/the-vault`.
 
 The command is `the-vault`. `vault` and `vlt` are taken by other CLIs.
 
-## How it works
+## What's inside
 
-Six mechanisms, one spec page each in [docs/spec](docs/spec/README.md).
+Each has one spec page in [docs/spec](docs/spec/README.md).
 
-1. **Router.** A session starts with a small pointer list (512 bytes for the demo vault), not the pages themselves. The agent opens what it needs. ([router](docs/spec/router.md))
-2. **File triggers.** A page declares when it matters:
+| | Mechanism | What it does |
+|---|---|---|
+| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a small pointer list (512 bytes for the demo), not the pages. The agent opens what it needs. |
+| 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit gets that section, once; with `deliver="before"` the edit is stopped and the rule shown first. |
+| 🔁 | **[Tick](docs/spec/tick.md)** | The automatic loop: learn, route, integrate, lessons, hot.md, commit. Daily schedule plus a session-start self-heal. |
+| 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. Supersession: only where the session ended is kept. |
+| 📌 | **[Integrate](docs/spec/integrate.md)** | Places facts on the right page. Code supplies the provenance, authority is set per page type, and a new page needs two sources. |
+| 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
+| 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
+| ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
+| 🔎 | **[Search](docs/spec/search.md) and [lint](docs/spec/lint.md)** | Ranked search that says so on a miss. Lint checks frontmatter, links, raw immutability, orphans, staleness. |
+| 🧾 | **[Provenance](docs/spec/provenance.md)** | Raw is append-only. Claims end with `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
 
-   ```markdown
-   <!-- vault:trigger tools="Edit|Write" path="deploy/.*\.ya?ml$" section="## Environment variables" deliver="before" -->
-   ## Environment variables
-   `RETRY_MAX_ATTEMPTS` must stay at 5 or below. ...
-   ```
+A trigger looks like this:
 
-   The first matching edit in a session gets that section, once. With `deliver="before"` the edit is stopped and the rule shown first; the retry goes through. Without it, the rule arrives with the edit's result. ([file-triggers](docs/spec/file-triggers.md))
-3. **Provenance.** Raw sources are append-only. Every curated page has `type` and `about` frontmatter, and a claim someone would act on ends with a source tag: `[code:]`, `[measured:]`, `[doc:]`, `[said:]`, or `[inferred]`. ([provenance](docs/spec/provenance.md))
-4. **Search and lint.** `the-vault search` ranks pages (all terms first, then any), flags stale ones, and says so on a miss. `the-vault lint` checks frontmatter, links, raw immutability against git history, orphans, staleness, router size and triggers. ([search](docs/spec/search.md), [lint](docs/spec/lint.md))
+```markdown
+<!-- vault:trigger tools="Edit|Write" path="deploy/.*\.ya?ml$" section="## Environment variables" deliver="before" -->
+## Environment variables
+`RETRY_MAX_ATTEMPTS` must stay at 5 or below. ...
+```
 
-5. **Recall.** Ask "what did we just talk about?" in any session and the agent is shown your newest other sessions (repo, branch, your last prompts, the last reply), read live from the transcripts with no setup and no LLM. `the-vault recent` prints the same list. ([recall](docs/spec/recall.md))
+Everything is Markdown in your repo, except recall, which reads Claude Code's own transcripts. A person can read, diff and fix any of it, and `git revert` undoes anything the loop wrote.
 
-6. **Learn.** `the-vault learn --last` reads a finished session and stores what should still be true next month (decisions, gotchas, conventions, how to run things) in `raw/session-knowledge/`, each with your exact words. Code checks every quote against the transcript and drops items with no reason, status, anything the diff already says, and anything a later turn reversed. `the-vault search` finds the result. ([learn](docs/spec/learn.md))
+## Safe to leave running
 
-Everything is Markdown in your repo, except recall, which reads Claude Code's own transcripts. A person can read, diff and fix any of it.
+- **Scoped.** Automatic learning reads only sessions from the day it was installed on, or after `session_knowledge.since`. Older history is never touched. Limit it to some projects with `session_knowledge: {repos: [...]}`; list a session id in `private-sessions.txt` to keep it out.
+- **Quote-checked.** The model proposes; code verifies. A fact whose quote isn't in the transcript is dropped.
+- **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
+- **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_AUTO=off` the self-heal, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
 - **Claude Code only.** The hooks use its PreToolUse and SessionStart events, checked on Claude Code 2.1.337. Other agents would need an adapter.
 - **Tested on macOS and Linux** (CI, Node 20, 22, 24). Windows is untested.
 - **One author, one demo repo.** No one else has used it yet.
-- **A trigger is a nudge, not a lock.** A stopped edit is retried after the rule is shown. An agent can still decide to proceed, and in the demo it asked the user instead.
-- **Recall is episodic.** It shows what was said recently (three days by default), on this machine only. What lasts is what `learn` stores and the pages you write.
-- **Learn stores sources, not wiki pages.** It spends model calls on your Claude account (`--dry-run` shows how many first), a quote proves the words were said and not that they are right, and a person still promotes items into curated pages. A decision reversed after a chunk boundary can survive.
-- **Recall reads your other sessions into this one.** Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
+- **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
+- **Learning spends your Claude account's model calls** (`--dry-run` shows how many first). A quote proves the words were said, not that they are right.
+- **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
+- **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.
+- **Recall is episodic and reads your other sessions into this one.** Three days by default, this machine only. Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
 - **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
 
 ## Status
 
-v0.3 works and is tested. Not yet: placing learned items on wiki pages automatically, Windows CI, synonym search, a lint warning for pages with no source tags.
+v0.4: the whole loop is built and tested (171 tests). Not yet: Windows CI, synonym search, a lint warning for pages with no source tags.
 
 ## Related
 
