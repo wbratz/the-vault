@@ -25,6 +25,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [inbox.md](inbox.md) | `the-vault stage` takes what you tell a session; routing moves it to `raw/`; search finds it at once | A note that dies in one session |
 | [lessons.md](lessons.md) | Turns your corrections into rule proposals | Being told the same thing twice |
 | [tick.md](tick.md) | One run does all of the above, under one lock, with a catch-up at session start | A memory that needs someone to run commands |
+| [served.md](served.md) | A one-line note after every turn of what the-vault gave it: rule, searches, pages, notes stored | A memory you cannot see working |
 | [schedule.md](schedule.md) | Installs the daily run: launchd, systemd or cron | A loop that stops when you forget |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
