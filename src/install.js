@@ -5,6 +5,7 @@ const HOOKS = [
   { event: 'SessionStart', matcher: '', arg: 'session-start' },
   { event: 'PreToolUse', matcher: 'Write|Edit|MultiEdit', arg: 'pre-tool-use' },
   { event: 'UserPromptSubmit', matcher: '', arg: 'user-prompt-submit' },
+  { event: 'Stop', matcher: '', arg: 'stop' },
 ];
 
 /**

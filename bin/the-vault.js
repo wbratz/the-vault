@@ -42,10 +42,10 @@ const HELP = `the-vault <command>
   init [dir] [--name "X"] [--types a,b,c] [--hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
   install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
-  hook <session-start|pre-tool-use|user-prompt-submit>               run a hook (reads the host's JSON on stdin)
+  hook <session-start|pre-tool-use|user-prompt-submit|stop>            run a hook (reads the host's JSON on stdin)
 
 Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
-VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hook.
+VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hook. VAULT_SERVED=off turns off the per-turn "served" line.
 `;
 
 function readStdin() {

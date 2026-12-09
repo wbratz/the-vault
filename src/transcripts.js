@@ -7,7 +7,7 @@ const KIND_BYTES = 64 * 1024;
 
 // A user-role message that starts with one of these was written by Claude Code, a hook, a command, another
 // agent or a tool: not typed by the person.
-const INJECTED = [
+export const INJECTED = [
   '<system-reminder>', '<command-name>', '<command-message>', '<command-args>', '<local-command-', '<task-notification',
   '<teammate-message', '<cross-session-message', '<agent-message', '<user-prompt-submit-hook>', '<bash-input>',
   '<bash-stdout>', '<bash-stderr>', '[SYSTEM NOTIFICATION', '[Request interrupted', 'Another Claude session sent a message',

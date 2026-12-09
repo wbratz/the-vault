@@ -33,11 +33,12 @@ test('reinstall keeps another hook that shares a matcher group with ours', () =>
 });
 
 test('reinstall is idempotent and leaves unrelated events alone', () => {
-  const root = settingsWith({ Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'notify-me' }] }] });
+  const root = settingsWith({ Notification: [{ matcher: '', hooks: [{ type: 'command', command: 'notify-me' }] }], Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'my-stop' }] }] });
   installHooks(root, 'the-vault');
   installHooks(root, 'the-vault');
   const s = read(root);
-  assert.deepEqual(commands(s, 'Stop'), ['notify-me']);
+  assert.deepEqual(commands(s, 'Notification'), ['notify-me']);
+  assert.deepEqual(commands(s, 'Stop'), ['my-stop', 'the-vault hook stop']);
   assert.equal(commands(s, 'SessionStart').length, 1);
   assert.equal(commands(s, 'PreToolUse').length, 1);
 });

@@ -81,6 +81,7 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
     ['SessionStart', 'hook session-start', 'router'],
     ['UserPromptSubmit', 'hook user-prompt-submit', 'recall and rules'],
     ['PreToolUse', 'hook pre-tool-use', 'file triggers'],
+    ['Stop', 'hook stop', 'the per-turn served line'],
   ];
   for (const [event, needle, what] of hooks) {
     if (wired(event, needle)) add('ok', `hook ${event}`, `wired (${what})`);

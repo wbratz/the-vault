@@ -112,18 +112,33 @@ function stateFile(sessionId, env) {
   return path.join(stateDir(env), `${String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
 }
 
-/** @returns {string[]} trigger ids already delivered this session */
-function readFired(sessionId, env) {
+/** Where a session's fired triggers are kept (also read by the served line). */
+export function stateFileFor(sessionId, env = process.env) {
+  return stateFile(sessionId, env);
+}
+
+function readState(sessionId, env) {
   try {
-    return JSON.parse(fs.readFileSync(stateFile(sessionId, env), 'utf8')).fired || [];
+    const s = JSON.parse(fs.readFileSync(stateFile(sessionId, env), 'utf8'));
+    return { fired: s.fired || [], log: s.log || [] };
   } catch {
-    return [];
+    return { fired: [], log: [] };
   }
 }
 
-function writeFired(sessionId, fired, env) {
+/** @returns {string[]} trigger ids already delivered this session */
+function readFired(sessionId, env) {
+  return readState(sessionId, env).fired;
+}
+
+function writeFired(sessionId, chosen, env) {
+  const st = readState(sessionId, env);
+  const ts = new Date().toISOString();
   fs.mkdirSync(stateDir(env), { recursive: true });
-  fs.writeFileSync(stateFile(sessionId, env), JSON.stringify({ fired }));
+  fs.writeFileSync(
+    stateFile(sessionId, env),
+    JSON.stringify({ fired: [...st.fired, ...chosen.map((t) => t.id)], log: [...st.log, ...chosen.map((t) => ({ id: t.id, page: t.page, ts }))] })
+  );
 }
 
 /**
@@ -151,7 +166,7 @@ export function evaluateTriggers(input, root, config, env = process.env) {
   const max = Number(config.triggers.max_per_event) || 3;
   const before = hits.filter((t) => t.deliver === 'before');
   const chosen = (before.length ? before : hits).slice(0, max);
-  writeFired(sessionId, [...fired, ...chosen.map((t) => t.id)], env);
+  writeFired(sessionId, chosen, env);
   const text = chosen.map((t) => `From ${t.page}:\n${t.text}`).join('\n\n---\n\n');
   return before.length ? { deny: text, context: null } : { deny: null, context: text };
 }

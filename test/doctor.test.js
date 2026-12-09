@@ -61,6 +61,7 @@ test('wired hooks, installed schedule, claude on PATH, folders: all ok', () => {
       hooks: {
         UserPromptSubmit: [{ hooks: [{ command: 'node x the-vault.js hook user-prompt-submit' }] }],
         PreToolUse: [{ matcher: 'Write', hooks: [{ command: 'the-vault hook pre-tool-use' }] }],
+        Stop: [{ hooks: [{ command: 'the-vault hook stop' }] }],
       },
     })
   );

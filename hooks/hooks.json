@@ -1,5 +1,5 @@
 {
-  "description": "the-vault: session-start router, file-triggered rules and recall of recent sessions. Uses the vault your folder is inside, else your default vault (set by `the-vault init`); silent when there is none. VAULT_OFF=1 turns it off.",
+  "description": "the-vault: session-start router, file-triggered rules, recall of recent sessions, and a one-line note of what each turn was given. Uses the vault your folder is inside, else your default vault (set by `the-vault init`); silent when there is none. VAULT_OFF=1 turns it off.",
   "hooks": {
     "SessionStart": [
       {
@@ -14,6 +14,14 @@
         "matcher": "",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook user-prompt-submit", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/the-vault.js\" hook stop", "timeout": 10 }
         ]
       }
     ],
