@@ -28,7 +28,7 @@ test('lint exits 0 on the demo vault and 1 when there is an error', () => {
 });
 
 test('outside a vault: clear message, exit 2', () => {
-  const r = run(['search', 'x'], { cwd: fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-')) });
+  const r = run(['search', 'x'], { cwd: fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-')), env: { ...process.env, THE_VAULT_HOME: fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-home-')) } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no vault\.yaml/);
 });

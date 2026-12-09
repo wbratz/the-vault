@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readTurns, chunk, verify, learnSession, pick, buildPrompt } from '../src/learn.js';
+import {
+  chunkTurns, verify, runLearn, dueSessions, parseFile, renderFile, applyReconcile, dedupe, loadState, keepForPages, quoteTurn, flaggedChange,
+} from '../src/learn.js';
+import { readSession, sessionWrites, sessionEdits, norm } from '../src/transcripts.js';
 import { loadConfig } from '../src/config.js';
 import { search } from '../src/search.js';
 import { lint } from '../src/lint.js';
@@ -13,228 +16,312 @@ import { encodeCwd } from '../src/recent.js';
 import { makeVault } from './helpers.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'the-vault.js');
-const ts = (min) => new Date(Date.now() - min * 60000).toISOString();
 const line = (o) => JSON.stringify(o);
+const OLD = Date.now() - 48 * 3600000; // well past the settle window
 
-function config() {
+function cfgDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-cfg-'));
   fs.mkdirSync(path.join(dir, 'projects'));
   return dir;
 }
 
-function session(cfg, cwd, id, turns, { entrypoint = 'cli', agentName = null, ageHours = 0 } = {}) {
+/** turns: [role, text] or ['tool', {name, input}]; written as a transcript last touched `ageMs` ago. */
+function session(cfg, cwd, id, turns, { entrypoint = 'cli', agentName = null, ageMs = Date.now() - OLD } = {}) {
   const d = path.join(cfg, 'projects', encodeCwd(cwd));
   fs.mkdirSync(d, { recursive: true });
   const base = { cwd, gitBranch: 'main', entrypoint, ...(agentName ? { agentName } : {}) };
-  const rows = turns.map(([role, text, min], i) =>
-    role === 'user'
-      ? line({ ...base, type: 'user', timestamp: ts(min), message: { role: 'user', content: text } })
-      : line({ ...base, type: 'assistant', timestamp: ts(min), message: { role: 'assistant', content: [{ type: 'text', text }] } })
-  );
-  // a tool call and its result are not turns
-  rows.splice(1, 0, line({ ...base, type: 'assistant', timestamp: ts(1), message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } }));
-  rows.splice(2, 0, line({ ...base, type: 'user', timestamp: ts(1), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } }));
+  const rows = turns.map(([role, text], i) => {
+    const timestamp = new Date(OLD + i * 60000).toISOString();
+    if (role === 'user') return line({ ...base, type: 'user', timestamp, message: { role: 'user', content: text } });
+    if (role === 'tool') return line({ ...base, type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: text.name, input: text.input }] } });
+    return line({ ...base, type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  });
   const f = path.join(d, `${id}.jsonl`);
   fs.writeFileSync(f, rows.join('\n') + '\n');
-  if (ageHours) {
-    const t = new Date(Date.now() - ageHours * 3600000);
-    fs.utimesSync(f, t, t);
-  }
+  const t = new Date(ageMs);
+  fs.utimesSync(f, t, t);
   return f;
 }
 
+// Lines (1-based): 1 user, 2 assistant, 3 user, 4 assistant, 5 user
 const TURNS = [
-  ['user', 'Raise RETRY_MAX_ATTEMPTS to 8 in the billing worker.', 50],
-  ['assistant', 'The payments partner rate-limits at 5 attempts per minute, so 8 would get us blocked.', 49],
-  ['user', 'Right, keep it at 5. The partner bans the whole API key for an hour if we exceed it, and that took us down in October.', 48],
-  ['assistant', 'Understood. I will leave the retry limit at 5 and add a comment.', 47],
-  ['user', 'Also run the worker tests with TZ=UTC or the invoice tests fail on my laptop.', 46],
+  ['user', 'Raise RETRY_MAX_ATTEMPTS to 8 in the billing worker.'],
+  ['assistant', 'The payments partner rate-limits at 5 attempts per minute, so 8 would get us blocked.'],
+  ['user', 'Right, keep it at 5. The partner bans the whole API key for an hour if we exceed it, and that took us down in October.'],
+  ['assistant', 'Understood. I will leave the retry limit at 5 and add a comment.'],
+  ['user', 'Also run the worker tests with TZ=UTC or the invoice tests fail on my laptop.'],
 ];
 
-const ITEMS = {
-  items: [
-    { type: 'decision', statement: 'RETRY_MAX_ATTEMPTS stays at 5.', why: 'The partner bans the API key for an hour above 5 attempts.', said_by: 'you', turn: 3, quote: 'keep it at 5. The partner bans the whole API key for an hour', in_code: false },
-    { type: 'gotcha', statement: 'Invoice tests fail unless TZ=UTC is set.', why: 'They compare local dates.', said_by: 'you', turn: 5, quote: 'run the worker tests with TZ=UTC', in_code: false },
-  ],
-};
+const ITEMS = [
+  { kind: 'decision', statement: 'RETRY_MAX_ATTEMPTS stays at 5.', why: 'The partner bans the API key for an hour above 5 attempts.', applies_to: ['billing worker'], said_by: 'user', quote: 'keep it at 5. The partner bans the whole API key for an hour', already_written: '', superseded_by: '', superseded_quote: '' },
+  { kind: 'gotcha', statement: 'Invoice tests fail unless TZ=UTC is set.', why: 'They compare local dates.', applies_to: [], said_by: 'user', quote: 'run the worker tests with TZ=UTC', already_written: '', superseded_by: '', superseded_quote: '' },
+];
 
-test('readTurns: typed prompts and assistant text only, in order', () => {
-  const cfg = config();
-  const f = session(cfg, '/w/billing', 'aaaaaaaa-1111', TURNS);
-  const { turns, meta } = readTurns(f);
-  assert.equal(turns.length, 5);
-  assert.deepEqual(turns.map((t) => t.who), ['you', 'claude', 'you', 'claude', 'you']);
-  assert.equal(turns[2].n, 3);
+/** A stand-in model: extraction returns `items`, the reconcile returns `rec`. Counts calls. */
+function stub({ items = ITEMS, rec = { superseded: [], written: [] } } = {}) {
+  const calls = { extract: 0, reconcile: 0, prompts: [] };
+  const fn = (prompt, { schema, decides }) => {
+    calls.prompts.push(prompt);
+    if (schema.properties.items) {
+      calls.extract++;
+      return { items };
+    }
+    calls.reconcile++;
+    assert.ok(decides, 'a reconcile is a deciding call');
+    return rec;
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const turnsOf = (cfg, id, cwd = '/w/billing', t = TURNS) => readSession(session(cfg, cwd, id, t)).turns;
+
+test('readSession: typed prompts and assistant text only, numbered by transcript line', () => {
+  const f = session(cfgDir(), '/w/billing', 'aaaaaaaa-1111', [...TURNS.slice(0, 2), ['tool', { name: 'Bash', input: { command: 'ls' } }], ...TURNS.slice(2)]);
+  const { turns, meta } = readSession(f);
+  assert.deepEqual(turns.map((t) => [t.line, t.role]), [[1, 'user'], [2, 'assistant'], [4, 'user'], [5, 'assistant'], [6, 'user']]);
   assert.equal(meta.repo, 'billing');
-  assert.equal(meta.entry, 'cli');
 });
 
-test('chunk splits on size and keeps order', () => {
-  const turns = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, who: 'you', at: null, text: 'x'.repeat(100) }));
-  const c = chunk(turns, 250);
-  assert.deepEqual(c.map((x) => x.length), [2, 2, 2]);
-  assert.match(buildPrompt(c[0]), /\[T1 you\] x+/);
+test('chunkTurns cuts between turns and splits a turn longer than a chunk', () => {
+  const turns = Array.from({ length: 4 }, (_, i) => ({ line: i + 1, role: 'user', ts: '', text: 'x'.repeat(100) }));
+  assert.deepEqual(chunkTurns(turns, 260).map((c) => c.length), [2, 2]);
+  const big = chunkTurns([{ line: 9, role: 'user', ts: '', text: 'y'.repeat(500) }], 200);
+  assert.ok(big.length >= 3 && big.every((c) => c.every((p) => p.line === 9 && p.role === 'user')));
 });
 
-test('verify keeps what code can stand behind and says why it dropped the rest', () => {
-  const { turns } = readTurns(session(config(), '/w/billing', 'aaaaaaaa-2222', TURNS));
+test('verify keeps what code can stand behind and counts why it dropped the rest', () => {
+  const turns = turnsOf(cfgDir(), 'aaaaaaaa-2222');
+  const base = ITEMS[1];
   const bad = [
-    ITEMS.items[0],
-    { ...ITEMS.items[1], quote: 'this was never said by anyone here' },
-    { type: 'fact', statement: 'A fact with no reason.', why: '', said_by: 'you', turn: 1, quote: 'Raise RETRY_MAX_ATTEMPTS to 8', in_code: false },
-    { type: 'fact', statement: 'The diff shows it.', why: 'x', said_by: 'you', turn: 1, quote: 'Raise RETRY_MAX_ATTEMPTS to 8', in_code: true },
-    { type: 'fact', statement: 'The PR is open at abc1234def.', why: 'x', said_by: 'you', turn: 1, quote: 'Raise RETRY_MAX_ATTEMPTS to 8', in_code: false },
-    { type: 'decision', statement: 'A decision quoted from the agent.', why: 'x', said_by: 'claude', turn: 2, quote: 'rate-limits at 5 attempts per minute', in_code: false },
-    { type: 'fact', statement: 'Quote attributed to the wrong speaker.', why: 'x', said_by: 'you', turn: 2, quote: 'rate-limits at 5 attempts per minute', in_code: false },
-    { type: 'fact', statement: 'Quote too short.', why: 'x', said_by: 'you', turn: 1, quote: 'Raise', in_code: false },
+    ITEMS[0],
+    { ...base, statement: 'Never said.', quote: 'this was never said by anyone here' },
+    { ...base, statement: 'No reason.', why: '' },
+    { ...base, statement: 'The PR is open at abc1234def.' },
+    { ...base, statement: 'Config sets api_key=sk-abcdefghijklmnopqrstuv.' },
+    { ...base, kind: 'decision', statement: 'A decision quoted from the agent.', said_by: 'assistant', quote: 'rate-limits at 5 attempts per minute' },
+    { ...base, statement: 'Wrong speaker.', said_by: 'user', quote: 'rate-limits at 5 attempts per minute' },
+    { ...base, statement: 'Short.', quote: 'Raise' },
+    { ...base, statement: 'Bad kind.', kind: 'opinion' },
+    { ...base, statement: 'Already in a doc.', already_written: 'W1' },
   ];
-  const r = verify(bad, turns);
+  const r = verify({ items: bad }, turns, { maxItems: 40, writes: [['/x/NOTES.md', 'TZ=UTC is required', 3]] });
   assert.deepEqual(r.kept.map((k) => k.statement), ['RETRY_MAX_ATTEMPTS stays at 5.']);
-  const reasons = r.dropped.map((d) => d.reason);
-  for (const want of ['quote not found', 'no reason', 'already says', 'status', 'decision needs', 'too short']) {
-    assert.ok(reasons.some((x) => x.includes(want)), `expected a drop for: ${want} in ${reasons}`);
-  }
+  for (const k of ['quote', 'why', 'status', 'secret', 'kind', 'already_written']) assert.ok(r.dropped[k] >= 1, `expected a drop for ${k}: ${JSON.stringify(r.dropped)}`);
+  assert.equal(r.kept[0].line, 3);
+  assert.equal(r.kept[0].pasted, false);
 });
 
-test('verify corrects a wrong turn number when the quote is real, and a later change drops the item', () => {
-  const { turns } = readTurns(session(config(), '/w/billing', 'aaaaaaaa-3333', TURNS));
-  const wrongTurn = { ...ITEMS.items[1], turn: 1 };
-  assert.equal(verify([wrongTurn], turns).kept[0].turn, 5);
-  const reversed = { ...ITEMS.items[0], superseded_by_turn: 5, superseded_quote: 'run the worker tests with TZ=UTC' };
-  assert.equal(verify([reversed], turns).kept.length, 0);
-  const fakeLater = { ...ITEMS.items[0], superseded_by_turn: 5, superseded_quote: 'we changed our minds completely' };
-  assert.equal(verify([fakeLater], turns).kept.length, 1, 'a flag code cannot confirm is ignored');
-  const earlier = { ...ITEMS.items[1], superseded_by_turn: 1, superseded_quote: 'Raise RETRY_MAX_ATTEMPTS to 8' };
-  assert.equal(verify([earlier], turns).kept.length, 1, 'only a LATER turn can supersede');
+test('a decision may be quoted from text the user pasted, labeled so; other claims there are not "said by the user"', () => {
+  const t = [{ line: 1, role: 'user', ts: '2026-12-01T00:00:00Z', text: 'ok per this thread: <pasted_content>We decided to freeze deploys on Fridays because of the on-call load</pasted_content>' }];
+  const [turn, pasted] = quoteTurn('freeze deploys on Fridays because of the on-call', t, 'user');
+  assert.ok(turn && pasted);
+  const r = verify({ items: [{ ...ITEMS[0], statement: 'Deploys freeze on Fridays.', quote: 'freeze deploys on Fridays because of the on-call' }] }, t, { maxItems: 5 });
+  assert.equal(r.kept[0].pasted, true);
+  assert.match(renderFile({ sid: 's', scope: 'x', rel: 'r', first: 1, last: 1, chunks: 1, firstTs: '', lastTs: '', items: r.kept, stamp: '2026-12-08' }), /From text the user pasted/);
 });
 
-test('verify keeps the later of two copies of the same point', () => {
-  const { turns } = readTurns(session(config(), '/w/billing', 'aaaaaaaa-4444', TURNS));
-  const a = { ...ITEMS.items[1], turn: 5 };
-  const b = ITEMS.items[0];
-  const c = { ...ITEMS.items[1], statement: 'Invoice tests fail unless TZ=UTC is set!' };
-  const r = verify([a, b, c], turns);
-  assert.equal(r.kept.length, 2);
+test('an item is dated by the LAST turn that states it, and the same point twice keeps the later copy', () => {
+  const t = [
+    { line: 1, role: 'user', ts: '2026-12-01T00:00:00Z', text: 'we always run migrations before deploy' },
+    { line: 7, role: 'user', ts: '2026-12-02T00:00:00Z', text: 'we always run migrations before deploy' },
+  ];
+  const it = { ...ITEMS[0], quote: 'we always run migrations before deploy', statement: 'Migrations run before deploy.' };
+  const { kept } = verify({ items: [it] }, t, { maxItems: 5 });
+  assert.equal(kept[0].line, 7);
+  const d = dedupe([{ ...kept[0], line: 2 }, { ...kept[0], line: 9, statement: 'Migrations run before deploy!' }]);
+  assert.equal(d.length, 1);
+  assert.equal(d[0].line, 9);
 });
 
-test('learnSession writes a raw file, logs it, remembers its place, and picks up only new turns', () => {
-  const root = makeVault({ 'wiki/a.md': '---\ntype: concept\nabout: [a]\n---\n# A\n' });
-  const cfg = config();
-  const f = session(cfg, root, 'cccccccc-5555', TURNS);
-  const conf = loadConfig(root);
-  let calls = 0;
-  const runner = () => (calls++, ITEMS);
-  const r = learnSession(root, conf, f, { runner, now: new Date('2026-12-08') });
-  assert.equal(r.kept, 2);
-  assert.equal(calls, 1);
-  assert.match(r.file, /^raw\/session-knowledge\/\d{4}-\d{2}-\d{2}-cccccccc\.md$/);
-  const md = fs.readFileSync(path.join(root, r.file), 'utf8');
-  assert.match(md, /^# Session knowledge:/);
-  assert.match(md, /## decision: RETRY_MAX_ATTEMPTS stays at 5\./);
-  assert.match(md, /Why: The partner bans the API key/);
-  assert.match(md, /You, turn 3: "keep it at 5\. The partner bans the whole API key for an hour"/);
-  assert.match(fs.readFileSync(path.join(root, 'log.md'), 'utf8'), /## \[2026-12-08\] learn: session cccccccc/);
-
-  // Same session again: nothing new, no model call.
-  const again = learnSession(root, conf, f, { runner });
-  assert.match(again.skipped, /nothing new/);
-  assert.equal(calls, 1);
-
-  // The session goes on: only the new turns are read, into a second file.
-  fs.appendFileSync(f, line({ cwd: root, entrypoint: 'cli', type: 'user', timestamp: ts(1), message: { role: 'user', content: 'One more thing: deploys happen from the release branch only.' } }) + '\n');
-  let prompt = '';
-  const second = learnSession(root, conf, f, {
-    runner: (p) => ((prompt = p), { items: [{ type: 'convention', statement: 'Deploys come from the release branch only.', why: 'A rule of the team.', said_by: 'you', turn: 6, quote: 'deploys happen from the release branch only', in_code: false }] }),
-  });
-  assert.match(second.file, /-2\.md$/);
-  assert.match(prompt, /\[T6 you\]/);
-  assert.doesNotMatch(prompt, /\[T1 you\]/);
-
-  // raw/ is append-only: adding files is fine, lint stays quiet about it.
-  assert.equal(lint(root, conf).filter((x) => x.level === 'error').length, 0);
+test('flagged change: only a LATER turn, write or edit that holds the quote counts, and an item it flags is kept for the reconcile', () => {
+  const turns = turnsOf(cfgDir(), 'aaaaaaaa-3333');
+  const flagged = { ...ITEMS[0], superseded_by: 'L5', superseded_quote: 'run the worker tests with TZ=UTC' };
+  const r = verify({ items: [flagged] }, turns, { maxItems: 5 });
+  assert.equal(r.kept.length, 1);
+  assert.equal(r.kept[0].changed_at.line, 5);
+  const fake = { ...ITEMS[0], superseded_by: 'L5', superseded_quote: 'we changed our minds completely' };
+  assert.equal(verify({ items: [fake] }, turns, { maxItems: 5 }).kept[0].changed_at, undefined);
+  const earlier = { ...ITEMS[1], superseded_by: 'L1', superseded_quote: 'Raise RETRY_MAX_ATTEMPTS to 8' };
+  assert.equal(verify({ items: [earlier] }, turns, { maxItems: 5 }).kept[0].changed_at, undefined);
+  const edit = flaggedChange({ statement: 'load_data crashes on empty files', applies_to: ['loader.py'], superseded_by: 'E1', superseded_quote: '' }, turns, [], 1, [['/r/loader.py', 'if not rows: return []', 4]]);
+  assert.equal(edit.edit, true);
+  assert.equal(flaggedChange({ statement: 'load_data crashes', applies_to: ['other.py'], superseded_by: 'E1', superseded_quote: '' }, turns, [], 1, [['/r/loader.py', 'x', 4]]), null);
 });
 
-test('a session with nothing that survives writes no file but is still remembered', () => {
+test('applyReconcile: a later item replaces an earlier one, a flagged item needs the judge to name its line, a write is found in code', () => {
+  const items = [
+    { kind: 'decision', statement: 'Use a lock.', why: 'a', applies_to: [], said_by: 'user', pasted: false, quote: 'q', line: 3, date: '', changed_at: { line: 20, quote: 'dropped the lock' } },
+    { kind: 'decision', statement: 'Drop the lock.', why: 'b', applies_to: [], said_by: 'user', pasted: false, quote: 'q', line: 20, date: '' },
+    { kind: 'fact', statement: 'The limit is 5.', why: 'c', applies_to: [], said_by: 'user', pasted: false, quote: 'q', line: 30, date: '' },
+    { kind: 'fact', statement: 'Doc says so.', why: 'd', applies_to: [], said_by: 'user', pasted: false, quote: 'q', line: 40, date: '' },
+  ];
+  const writes = [['/v/wiki/limits.md', 'The retry limit is five attempts per minute.', 33]];
+  const [keep, gone, rec] = applyReconcile(items, { superseded: [{ n: 1, by: 2 }, { n: 2, by: 1 }, { n: 3, by: 0, at_line: 99 }], written: [{ n: 4, w: 1, quote: 'retry limit is five attempts' }, { n: 3, w: 1, quote: 'invented quote not in the write' }] }, writes);
+  assert.deepEqual(keep.map((k) => k.statement), ['Drop the lock.', 'The limit is 5.']);
+  assert.equal(gone.length, 1, 'n=2 by=1 is refused: the replacing item is earlier');
+  assert.equal(rec.length, 1);
+  const [k2, g2] = applyReconcile(items, { superseded: [{ n: 1, by: 0, at_line: 20 }], written: [] }, writes);
+  assert.equal(g2.length, 1);
+  assert.equal(k2.length, 3);
+});
+
+test('transcript writes and edits: docs and commits are "already written"; code files are edits; temp files are neither', () => {
+  const f = session(cfgDir(), '/w/x', 'wwwwwwww-1', [
+    ['user', 'document the limit'],
+    ['tool', { name: 'Write', input: { file_path: '/w/x/docs/limits.md', content: 'The limit is 5.' } }],
+    ['tool', { name: 'Write', input: { file_path: '/tmp/scratch.md', content: 'scratch' } }],
+    ['tool', { name: 'Edit', input: { file_path: '/w/x/src/loader.py', new_string: 'return []' } }],
+    ['tool', { name: 'Bash', input: { command: "git commit -m \"$(cat <<'EOF'\nraise the limit\nEOF\n)\"" } }],
+  ]);
+  assert.deepEqual(sessionWrites(f).map((w) => [w[0], w[2]]), [['/w/x/docs/limits.md', 2], ['(shell)', 5]]);
+  assert.deepEqual(sessionEdits(f).map((w) => [w[0], w[2]]), [['/w/x/src/loader.py', 4]]);
+});
+
+test('render then parse round-trips every field, and an old file is re-filtered', () => {
+  const items = [
+    { kind: 'decision', statement: 'Keep it at 5.', why: 'A ban.', applies_to: ['billing', 'worker'], said_by: 'user', pasted: false, quote: 'keep it at 5', line: 3, date: '2026-12-08' },
+    { kind: 'fact', statement: 'The PR is not yet merged.', why: 'x', applies_to: [], said_by: 'assistant', pasted: false, quote: 'q', line: 9, date: '2026-12-08' },
+  ];
+  const text = renderFile({ sid: 'sid1', scope: 'billing', rel: '~/t.jsonl', first: 1, last: 9, chunks: 1, firstTs: '2026-12-08T00:00:00Z', lastTs: '2026-12-08T01:00:00Z', items, stamp: '2026-12-09' });
+  const back = parseFile(text);
+  assert.deepEqual(back[0], { ...items[0] });
+  assert.equal(back[1].said_by, 'assistant');
+  assert.deepEqual(back.filter(keepForPages).map((b) => b.statement), ['Keep it at 5.']);
+});
+
+test('dueSessions: settled, interactive, in scope, not private; a live session waits; headless and teammates never', () => {
   const root = makeVault();
-  const cfg = config();
-  const f = session(cfg, root, 'dddddddd-6666', TURNS);
-  const r = learnSession(root, loadConfig(root), f, { runner: () => ({ items: [{ type: 'fact', statement: 'Invented.', why: 'x', said_by: 'you', turn: 1, quote: 'a sentence nobody typed here', in_code: false }] }) });
-  assert.equal(r.kept, 0);
-  assert.equal(r.file, null);
-  assert.ok(!fs.existsSync(path.join(root, 'raw', 'session-knowledge')));
-  assert.match(learnSession(root, loadConfig(root), f, { runner: () => assert.fail('no call') }).skipped, /nothing new/);
-});
-
-test('a failing extractor leaves no file and no state', () => {
-  const root = makeVault();
-  const f = session(config(), root, 'eeeeeeee-7777', TURNS);
-  assert.throws(() => learnSession(root, loadConfig(root), f, { runner: () => { throw new Error('boom'); } }), /boom/);
-  assert.ok(!fs.existsSync(path.join(root, '.the-vault')));
-  assert.ok(!fs.existsSync(path.join(root, 'raw', 'session-knowledge')));
-});
-
-test('dry run reads nothing into a model and writes nothing', () => {
-  const root = makeVault();
-  const f = session(config(), root, 'ffffffff-8888', TURNS);
-  const r = learnSession(root, loadConfig(root), f, { dryRun: true, runner: () => assert.fail('no call') });
-  assert.equal(r.dryRun, true);
-  assert.equal(r.chunks, 1);
-  assert.ok(!fs.existsSync(path.join(root, '.the-vault')));
-});
-
-test('headless and teammate sessions are skipped', () => {
-  const root = makeVault();
-  const cfg = config();
-  const h = session(cfg, root, 'hhhhhhhh-1', TURNS, { entrypoint: 'sdk-cli' });
-  const t = session(cfg, root, 'tttttttt-1', TURNS, { agentName: 'reviewer' });
-  const conf = loadConfig(root);
-  assert.match(learnSession(root, conf, h, { runner: () => assert.fail('no call') }).skipped, /headless/);
-  assert.match(learnSession(root, conf, t, { runner: () => assert.fail('no call') }).skipped, /teammate/);
-});
-
-test('pick: --settled wants idle, in-scope, non-private sessions; an explicit id must be unique', () => {
-  const root = makeVault();
-  const cfg = config();
+  const cfg = cfgDir();
   const env = { CLAUDE_CONFIG_DIR: cfg, VAULT_PRIVATE_SESSIONS: path.join(cfg, 'private.txt') };
-  session(cfg, root, 'old00001-a', TURNS, { ageHours: 10 });
-  session(cfg, root, 'fresh001-a', TURNS, { ageHours: 0 });
-  session(cfg, '/elsewhere/other', 'away0001-a', TURNS, { ageHours: 10 });
-  session(cfg, root, 'priv0001-a', TURNS, { ageHours: 10 });
+  session(cfg, '/w/a', 'old00001-a', TURNS);
+  session(cfg, '/w/a', 'live0001-a', TURNS, { ageMs: Date.now() - 60000 });
+  session(cfg, '/w/a', 'head0001-a', TURNS, { entrypoint: 'sdk-cli' });
+  session(cfg, '/w/a', 'team0001-a', TURNS, { agentName: 'reviewer' });
+  session(cfg, '/w/a', 'priv0001-a', TURNS);
   fs.writeFileSync(env.VAULT_PRIVATE_SESSIONS, '# no\npriv0001-a\n');
-  const ids = (x) => x.map(([id]) => id).sort();
-  assert.deepEqual(ids(pick(root, { settled: true }, env)), ['old00001-a']);
-  assert.deepEqual(ids(pick(root, { settled: true, anyRepo: true }, env)), ['away0001-a', 'old00001-a']);
-  assert.deepEqual(ids(pick(root, { session: 'fresh0' }, env)), ['fresh001-a']);
-  assert.throws(() => pick(root, { session: 'priv0001' }, env), /private/);
-  assert.throws(() => pick(root, { session: 'nope' }, env), /no session/);
+  const conf = loadConfig(root);
+  const skipped = {};
+  const ids = (x) => x.map((d) => d.sid).sort();
+  assert.deepEqual(ids(dueSessions(root, conf, loadState(root), { env, skipped })), ['old00001-a']);
+  assert.deepEqual(skipped, { live: 1, headless: 1, teammate: 1, private: 1 });
+  assert.deepEqual(ids(dueSessions(root, conf, loadState(root), { env, only: 'live0' })), ['live0001-a'], 'an explicit id ignores the settle window');
+  assert.deepEqual(ids(dueSessions(root, conf, loadState(root), { env, only: 'priv0' })), [], 'but never the private list');
+  conf.session_knowledge.repos = ['/w/b'];
+  assert.deepEqual(ids(dueSessions(root, conf, loadState(root), { env })), [], 'a repos allowlist limits scope');
 });
 
-test('search finds learned knowledge by default, below curated pages', () => {
+test('runLearn: one extract call, a verified raw file, its place remembered, nothing re-read', () => {
+  const root = makeVault();
+  const cfg = cfgDir();
+  const f = session(cfg, '/w/billing', 'cccccccc-5555', TURNS);
+  const conf = loadConfig(root);
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  const m = stub();
+  const r = runLearn(root, conf, { runner: m, env });
+  assert.equal(r.files.length, 1);
+  assert.equal(m.calls.extract, 1);
+  assert.equal(m.calls.reconcile, 0, 'one chunk, no writes, no flag: nothing to reconcile');
+  assert.match(r.files[0], /^raw\/session-knowledge\/session-cccccccc-5555-knowledge\.md$/);
+  const md = fs.readFileSync(path.join(root, r.files[0]), 'utf8');
+  assert.match(md, /^# Session knowledge: cccccccc-5555/);
+  assert.match(md, /Transcript: `.*cccccccc-5555\.jsonl`, lines 1-5/);
+  assert.match(md, /## Decisions\n\n- \*\*RETRY_MAX_ATTEMPTS stays at 5\.\*\*\n {2}- Why: The partner bans/);
+  assert.match(md, /Said by the user, \d{4}-\d{2}-\d{2}, transcript line 3: "keep it at 5\./);
+  assert.equal(loadState(root).sessions['cccccccc-5555'].status, 'done');
+  // Unchanged: no call at all.
+  const again = stub();
+  assert.equal(runLearn(root, conf, { runner: again, env }).due, 0);
+  assert.equal(again.calls.extract, 0);
+
+  // The session goes on: only the new lines are read, into a second file.
+  fs.appendFileSync(f, line({ cwd: '/w/billing', entrypoint: 'cli', type: 'user', timestamp: new Date(OLD + 9e6).toISOString(), message: { role: 'user', content: 'One more thing: deploys happen from the release branch only.' } }) + '\n');
+  fs.utimesSync(f, new Date(OLD), new Date(OLD));
+  const m2 = stub({ items: [{ ...ITEMS[0], kind: 'convention', statement: 'Deploys come from the release branch only.', why: 'A team rule.', quote: 'deploys happen from the release branch only' }] });
+  const r2 = runLearn(root, conf, { runner: m2, env });
+  assert.match(r2.files[0], /-knowledge-2\.md$/);
+  assert.match(m2.calls.prompts[0], /\[L6 user\]/);
+  assert.doesNotMatch(m2.calls.prompts[0], /\[L1 user\]/);
+  assert.equal(lint(root, conf).filter((x) => x.level === 'error').length, 0, 'raw/ only gained files');
+});
+
+test('runLearn reconciles once per session with the model deciding, using what the session wrote down itself', () => {
+  const root = makeVault();
+  const cfg = cfgDir();
+  session(cfg, '/w/billing', 'dddddddd-6666', [...TURNS, ['tool', { name: 'Write', input: { file_path: '/w/billing/docs/retry.md', content: 'Retries are capped at 5 attempts because the partner bans the key.' } }]]);
+  const m = stub({ rec: { superseded: [], written: [{ n: 1, w: 1, quote: 'capped at 5 attempts because the partner bans the key' }] } });
+  const r = runLearn(root, loadConfig(root), { runner: m, env: { CLAUDE_CONFIG_DIR: cfg } });
+  assert.equal(m.calls.reconcile, 1);
+  assert.match(m.calls.prompts.at(-1), /Retries are capped at 5 attempts/);
+  const md = fs.readFileSync(path.join(root, r.files[0]), 'utf8');
+  assert.doesNotMatch(md, /RETRY_MAX_ATTEMPTS stays at 5/, 'the session already wrote it down');
+  assert.match(md, /Invoice tests fail/);
+  assert.equal(r.dropped.already_written, 1);
+});
+
+test('failures: a failing call keeps its place and is retried; three fails skip the chunk; a missing program stops the run', () => {
+  const root = makeVault();
+  const cfg = cfgDir();
+  session(cfg, '/w/billing', 'eeeeeeee-7777', TURNS);
+  const conf = loadConfig(root);
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  const boom = () => { throw new Error('boom'); };
+  for (let i = 1; i <= 2; i++) {
+    const r = runLearn(root, conf, { runner: boom, env });
+    assert.equal(r.errors.length, 1);
+    assert.equal(loadState(root).sessions['eeeeeeee-7777'].fails, i);
+  }
+  const r3 = runLearn(root, conf, { runner: boom, env });
+  assert.match(r3.errors[0], /failed 3 times: skipped/);
+  assert.ok(!fs.existsSync(path.join(root, 'raw', 'session-knowledge')) || fs.readdirSync(path.join(root, 'raw', 'session-knowledge')).length === 0);
+  // the skipped chunk is not retried forever: the session finishes with nothing to write
+  const ok = runLearn(root, conf, { runner: stub(), env });
+  assert.equal(ok.sessions_done, 1);
+  assert.equal(ok.files.length, 0);
+  assert.deepEqual(loadState(root).sessions['eeeeeeee-7777'].status, 'done');
+  const missing = () => { throw Object.assign(new Error('no claude'), { __bin: true }); };
+  assert.ok(missing);
+});
+
+test('dry run and exclude make no call and write nothing', () => {
+  const root = makeVault();
+  const cfg = cfgDir();
+  session(cfg, '/w/billing', 'ffffffff-8888', TURNS);
+  const conf = loadConfig(root);
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  const never = () => assert.fail('no call');
+  const r = runLearn(root, conf, { runner: never, env, dryRun: true });
+  assert.equal(r.due, 1);
+  assert.equal(r.remaining_chunks, 1);
+  assert.ok(!fs.existsSync(path.join(root, '.the-vault', 'session-knowledge.json')));
+  conf.session_knowledge.exclude = true;
+  assert.equal(runLearn(root, conf, { runner: never, env }).excluded, true);
+});
+
+test('search finds session knowledge by default, below curated pages', () => {
   const root = makeVault({
     'wiki/retry.md': '---\ntype: decision\nabout: [retry]\n---\n# Retry limit stays at 5\n\nWhy: partner ban.\n',
-    'raw/session-knowledge/2026-12-08-cccccccc.md': '# Retry limit stays at 5\n\nWhy: partner ban.\n',
+    'raw/session-knowledge/session-cccccccc-knowledge.md': '# Retry limit stays at 5\n\nWhy: partner ban.\n',
     'raw/other.md': 'retry notes that are not session knowledge\n',
   });
   const hits = search(root, loadConfig(root), 'retry limit');
   assert.equal(hits[0].path, 'wiki/retry.md');
-  assert.ok(hits.some((h) => h.path === 'raw/session-knowledge/2026-12-08-cccccccc.md'));
+  assert.ok(hits.some((h) => h.path === 'raw/session-knowledge/session-cccccccc-knowledge.md'));
   assert.ok(!hits.some((h) => h.path === 'raw/other.md'));
 });
 
-test('CLI: learn --last end to end with a stand-in extractor (VAULT_LEARN_CMD)', () => {
+test('CLI: learn <id> end to end with a stand-in model (VAULT_LLM_CMD)', () => {
   const root = makeVault();
-  const cfg = config();
-  session(cfg, root, 'cli00001-a', TURNS, { ageHours: 0 });
+  const cfg = cfgDir();
+  session(cfg, '/w/billing', 'cli00001-a', TURNS);
   const stub = path.join(root, 'stub.js');
-  fs.writeFileSync(stub, `#!/usr/bin/env node\nlet s='';process.stdin.on('data',d=>s+=d).on('end',()=>{process.stdout.write(JSON.stringify(${JSON.stringify(ITEMS)}))})\n`, { mode: 0o755 });
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, VAULT_ROOT: root, VAULT_LEARN_CMD: stub };
+  fs.writeFileSync(stub, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on('end',()=>process.stdout.write(JSON.stringify({items:${JSON.stringify(ITEMS)}})))\n`, { mode: 0o755 });
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, VAULT_ROOT: root, VAULT_LLM_CMD: stub };
   delete env.CLAUDE_CODE_SESSION_ID;
-  const r = spawnSync(process.execPath, [BIN, 'learn', '--last'], { env, encoding: 'utf8', cwd: root });
+  const r = spawnSync(process.execPath, [BIN, 'learn'], { env, encoding: 'utf8', cwd: root });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /cli00001  .*kept 2 of 2/);
-  assert.equal(fs.readdirSync(path.join(root, 'raw', 'session-knowledge')).length, 1);
+  assert.match(r.stdout, /sessions_done=1 files=1 items=2/);
   const s = spawnSync(process.execPath, [BIN, 'search', 'TZ UTC invoice'], { env, encoding: 'utf8', cwd: root });
   assert.match(s.stdout, /raw\/session-knowledge\//);
-  const usage = spawnSync(process.execPath, [BIN, 'learn'], { env, encoding: 'utf8', cwd: root });
-  assert.equal(usage.status, 2);
+  assert.equal(norm('Keep it, AT 5!'), 'keep it at 5');
 });

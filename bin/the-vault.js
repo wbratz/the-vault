@@ -10,7 +10,14 @@ import { installHooks } from '../src/install.js';
 import { vaultCommand } from '../src/cmd.js';
 import { initVault, parseTypes } from '../src/init.js';
 import { recent, render } from '../src/recent.js';
-import { pick, learnSession } from '../src/learn.js';
+import { runLearn, summaryLine as learnLine } from '../src/learn.js';
+import { runIntegrate, markDone, summaryLine as integrateLine } from '../src/integrate.js';
+import { stage, routeInbox } from '../src/inbox.js';
+import { addManualLesson, mineLessons, drainLessons, readQueue } from '../src/lessons.js';
+import { tick, recentTranscripts } from '../src/tick.js';
+import { scheduleInstall, scheduleUninstall, scheduleStatus } from '../src/schedule.js';
+import { doctor, formatDoctor } from '../src/doctor.js';
+import { recordRoot, pointerFile } from '../src/config.js';
 import readline from 'node:readline/promises';
 
 const HELP = `the-vault <command>
@@ -18,10 +25,21 @@ const HELP = `the-vault <command>
   search "<terms>" [--raw] [--limit N] [--json]   find pages
   recent [-k N] [--days D] [--scope repo] [--json]
                                                   what you just talked about: newest sessions, read live
-  learn <session-id> | --last | --settled [--dry-run] [--max N] [--any-repo] [--days D]
-                                                  store what a session learned in raw/session-knowledge (runs claude -p)
+  tick [--dry-run] [--no-git] [--catch-up]       the whole automatic loop once: learn, route, integrate, lessons, hot.md, commit
+  schedule --install | --uninstall | --status [--at HH:MM]
+                                                  run the tick every day by itself (launchd, systemd or cron)
+  doctor                                          check the wiring: hooks, schedule, claude, git, last tick
+  learn [<session-id>] [--dry-run] [--max-calls N]
+                                                  read finished sessions into raw/session-knowledge (runs claude -p)
+  integrate [--dry-run] [--only <file>] [--mark-done <glob>]
+                                                  place facts from new raw sources on wiki pages
+  stage --name <slug> [--source S] (--stdin | <text>)
+                                                  put a note or document in inbox/ (the agent does this when you say "remember")
+  route [--dry-run]                               move inbox/ files into raw/
+  lesson "<rule>" [--happened "<what>"]           queue a lesson from a correction
+  lessons [--mine] [--drain]                      mine corrections from recent sessions / judge the queue into proposed.md
   lint                                            check structure, links, orphans, staleness
-  init [dir] [--name "X"] [--types a,b,c] [--hooks] [--no-git] [--yes]
+  init [dir] [--name "X"] [--types a,b,c] [--hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
   install [--bin "<command>"]                     add the hooks to <vault>/.claude/settings.json
   hook <session-start|pre-tool-use|user-prompt-submit>               run a hook (reads the host's JSON on stdin)
@@ -63,6 +81,10 @@ function option(args, name) {
 }
 
 const [cmd, ...args] = process.argv.slice(2);
+{
+  const r = option(args, '--root');
+  if (r) process.env.VAULT_ROOT = path.resolve(r);
+}
 
 switch (cmd) {
   case 'hook': {
@@ -96,55 +118,125 @@ switch (cmd) {
     process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : render(rows, { days: days ? Number(days) : 3 }) + '\n');
     break;
   }
+  case 'tick': {
+    const { root, config } = need();
+    const res = tick(root, config, { dryRun: !!flag(args, '--dry-run'), noGit: !!flag(args, '--no-git'), label: flag(args, '--catch-up') ? 'catch-up' : 'tick' });
+    if (res.busy) {
+      process.stdout.write(`another run is in progress (${res.holder}); skipped\n`);
+      break;
+    }
+    process.stdout.write(res.steps.map((x) => `${x.ok ? 'ok  ' : 'FAIL'} ${x.name}: ${x.line}`).join('\n') + '\n');
+    process.exit(res.ok ? 0 : 1);
+    break;
+  }
+  case 'schedule': {
+    const { root } = need();
+    const self = fileURLToPath(import.meta.url);
+    const at = option(args, '--at') || undefined;
+    const bin = option(args, '--bin') || vaultCommand(self);
+    if (flag(args, '--status')) {
+      const st = scheduleStatus(root);
+      process.stdout.write(st.installed ? `installed (${st.kind}${st.at ? ', at ' + st.at : ''}): ${st.file || ''}\n` : 'not installed (the session-start catch-up still runs the tick when it is overdue)\n');
+      break;
+    }
+    if (flag(args, '--uninstall')) {
+      const r = scheduleUninstall(root);
+      process.stdout.write(`removed: ${r.files.join(', ') || 'nothing'}\n`);
+      break;
+    }
+    if (!flag(args, '--install')) {
+      process.stderr.write('usage: the-vault schedule --install | --uninstall | --status [--at HH:MM]\n');
+      process.exit(2);
+    }
+    if (!option(args, '--bin') && self.includes(`${path.sep}_npx${path.sep}`)) {
+      process.stderr.write('this copy lives in the npx cache and will disappear: install it first (npm i -g the-vault) or pass --bin "<command>".\n');
+      process.exit(2);
+    }
+    const r = scheduleInstall(root, { bin, at });
+    process.stdout.write(`scheduled (${r.platform}): ${r.files.join(', ')}\n${r.notes.map((n) => '  ' + n).join('\n')}${r.notes.length ? '\n' : ''}`);
+    break;
+  }
+  case 'doctor': {
+    const { root, config } = need();
+    const f = doctor(root, config);
+    process.stdout.write(formatDoctor(f));
+    process.exit(f.some((x) => x.level === 'fail') ? 1 : 0);
+    break;
+  }
   case 'learn': {
     const dryRun = !!flag(args, '--dry-run');
-    const settled = !!flag(args, '--settled');
-    const last = !!flag(args, '--last');
-    const anyRepo = !!flag(args, '--any-repo');
-    const days = option(args, '--days');
-    const max = option(args, '--max');
-    const session = args[0];
-    if (!session && !settled && !last) {
-      process.stderr.write('usage: the-vault learn <session-id> | --last | --settled   (add --dry-run to see what would be read, without calling the model)\n');
+    const max = option(args, '--max-calls');
+    const { root, config } = need();
+    const r = runLearn(root, config, { dryRun, only: args[0] || null, maxCalls: max ? Number(max) : undefined });
+    process.stdout.write(dryRun ? `would read ${r.due} session(s) in ${r.remaining_chunks} model call(s)${r.due_list ? ': ' + r.due_list.map((d) => d.sid.slice(0, 8) + ' ' + d.scope).join(', ') : ''}\n` : learnLine(r) + '\n');
+    for (const e of r.errors) process.stderr.write(e + '\n');
+    process.exit(r.errors.length && r.all_failed ? 1 : 0);
+    break;
+  }
+  case 'integrate': {
+    const dryRun = !!flag(args, '--dry-run');
+    const only = option(args, '--only');
+    const done = option(args, '--mark-done');
+    const max = option(args, '--max-calls');
+    const { root, config } = need();
+    if (done) {
+      process.stdout.write(`marked ${markDone(root, config, [done, ...args])} source(s) as done\n`);
+      break;
+    }
+    const r = runIntegrate(root, config, { dryRun, only, maxCalls: max ? Number(max) : undefined });
+    process.stdout.write(dryRun ? `would read ${r.due} source(s) in ${r.remaining_chunks} model call(s)${r.due_list ? ':\n  ' + r.due_list.join('\n  ') : ''}\n` : integrateLine(r) + '\n');
+    for (const e of r.errors) process.stderr.write(e + '\n');
+    process.exit(r.errors.length && r.all_failed ? 1 : 0);
+    break;
+  }
+  case 'stage': {
+    const name = option(args, '--name');
+    const source = option(args, '--source');
+    const useStdin = !!flag(args, '--stdin');
+    const text = useStdin ? readStdin() : args.join(' ');
+    if (!text.trim()) {
+      process.stderr.write('usage: the-vault stage --name <slug> [--source S] (--stdin | <text>)\n');
       process.exit(2);
     }
     const { root, config } = need();
-    let code = 0;
-    try {
-      const exclude = process.env.CLAUDE_CODE_SESSION_ID || undefined;
-      const files = pick(root, { session, settled, last, anyRepo, days: days ? Number(days) : undefined, exclude });
-      if (!files.length) {
-        process.stdout.write('no sessions to read (settled = idle 6 h, interactive, in this vault\'s repo, not private)\n');
-        break;
-      }
-      let learned = 0;
-      const cap = max ? Number(max) : 5;
-      for (const [id, file] of files) {
-        if (learned >= cap) {
-          process.stdout.write(`stopped at --max ${cap}; run again for the rest\n`);
-          break;
-        }
-        try {
-          const r = learnSession(root, config, file, { dryRun, minPrompts: settled ? 4 : 0 });
-          const tag = id.slice(0, 8);
-          if (r.skipped) process.stdout.write(`${tag}  skipped: ${r.skipped}\n`);
-          else if (r.dryRun) {
-            learned++;
-            process.stdout.write(`${tag}  ${r.repo || '?'}: would read turns ${r.from}-${r.upTo} of ${r.total} in ${r.chunks}${r.chunks < r.chunksTotal ? ` of ${r.chunksTotal}` : ''} model call(s), ${r.chars} characters\n`);
-          } else {
-            learned++;
-            process.stdout.write(`${tag}  ${r.repo || '?'}: kept ${r.kept} of ${r.extracted} (dropped ${r.dropped})${r.file ? ' -> ' + r.file : ''}${r.done ? '' : '; more turns remain, run again'}\n`);
-          }
-        } catch (e) {
-          code = 1;
-          process.stderr.write(`${id.slice(0, 8)}  failed: ${e.message}\n`);
-        }
-      }
-    } catch (e) {
-      process.stderr.write(`learn: ${e.message}\n`);
-      code = 2;
+    process.stdout.write(stage(root, config, { name: name || undefined, text, source: source || undefined }) + '\n');
+    break;
+  }
+  case 'route': {
+    const { root, config } = need();
+    const r = routeInbox(root, config, { dryRun: !!flag(args, '--dry-run') });
+    process.stdout.write(`scanned=${r.scanned} routed=${r.routed} needs_review=${r.needsReview} skipped=${r.skipped}\n${r.details.map((d) => '  ' + d).join('\n')}${r.details.length ? '\n' : ''}`);
+    break;
+  }
+  case 'lesson': {
+    const happened = option(args, '--happened');
+    const rule = args.join(' ').trim();
+    if (!rule) {
+      process.stderr.write('usage: the-vault lesson "<the rule a future session should follow>" [--happened "<what went wrong>"]\n');
+      process.exit(2);
     }
-    process.exit(code);
+    const { root, config } = need();
+    process.stdout.write(addManualLesson(root, config, { rule, happened: happened || '', scope: path.basename(process.cwd()), sid: process.env.CLAUDE_CODE_SESSION_ID || 'unknown' }) + '\n');
+    break;
+  }
+  case 'lessons': {
+    const mine = !!flag(args, '--mine');
+    const drain = !!flag(args, '--drain');
+    const { root, config } = need();
+    if (!mine && !drain) {
+      const q = readQueue(root, config);
+      process.stdout.write(`${q.pendingCount} pending, ${q.compiledCount} compiled\n`);
+      break;
+    }
+    if (mine) {
+      const r = mineLessons(root, config, { files: recentTranscripts(config) });
+      process.stdout.write(`sessions=${r.sessions} signals=${r.signals} added=${r.added}\n`);
+    }
+    if (drain) {
+      const r = drainLessons(root, config, {});
+      process.stdout.write(`batches=${r.batches} proposals=${r.proposals} duplicates=${r.duplicates} noise=${r.noise} errors=${r.errors.length}\n`);
+      for (const e of r.errors) process.stderr.write(e + '\n');
+    }
     break;
   }
   case 'lint': {
@@ -157,6 +249,7 @@ switch (cmd) {
   case 'init': {
     const yes = !!flag(args, '--yes') || !process.stdin.isTTY;
     const wantHooks = !!flag(args, '--hooks');
+    let wantSchedule = !!flag(args, '--schedule');
     const noGit = !!flag(args, '--no-git');
     let name = option(args, '--name');
     let types = option(args, '--types');
@@ -170,6 +263,7 @@ switch (cmd) {
         name = name || (await rl.question(`Vault name [${base}]: `)).trim() || base;
         types = types || (await rl.question('Page types, comma-separated [concept, decision, runbook, reference]: ')).trim() || null;
         if (!wantHooks) hooks = !/^n/i.test((await rl.question('Install the Claude Code hooks in this vault? Skip if you use the plugin. [Y/n]: ')).trim());
+        if (!wantSchedule) wantSchedule = !/^n/i.test((await rl.question('Run the automatic loop (learn from sessions, place facts on pages) every night? [Y/n]: ')).trim());
         rl.close();
       }
       let bin;
@@ -182,7 +276,20 @@ switch (cmd) {
         }
       }
       const r = initVault({ dir, name: name || undefined, types: types ? parseTypes(types) : undefined, hooks, bin, git: !noGit });
-      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n`);
+      let sched = '';
+      try {
+        if (!fs.existsSync(pointerFile())) recordRoot(r.root);
+        if (wantSchedule) {
+          if (self.includes(`${path.sep}_npx${path.sep}`)) sched = '\n  schedule skipped: this copy lives in the npx cache. Install globally, then run `the-vault schedule --install` in the vault.';
+          else {
+            const sr = scheduleInstall(r.root, { bin: vaultCommand(self) });
+            sched = `\n  scheduled (${sr.platform}): ${sr.files.join(', ')}`;
+          }
+        }
+      } catch (e) {
+        sched = `\n  schedule failed: ${e.message}. The session-start catch-up still runs the loop.`;
+      }
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks}` : ''}${sched}\n\nNext: open the vault in Claude Code, read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n`);
     } catch (e) {
       process.stderr.write(`init failed: ${e.message}\n`);
       process.exit(2);

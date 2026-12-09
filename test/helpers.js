@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// No test may start the background catch-up tick (it would run a real model against a real home).
+process.env.VAULT_AUTO = 'off';
+
 /** Make a throwaway vault from { 'relative/path': 'content' }. Returns its root. */
 export function makeVault(files = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'the-vault-test-'));

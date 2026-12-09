@@ -67,3 +67,19 @@ test('CLI: init --yes creates a vault, then lint passes; bad types exit 2', () =
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /lowercase/);
 });
+
+test('a fresh vault is ready for the automatic loop: queues, state ignored, config valid, and a tick on it runs clean', async () => {
+  const { tick } = await import('../src/tick.js');
+  const dir = tmp();
+  const r = initVault({ dir, name: 'Acme', git: false });
+  for (const f of ['inbox/.gitkeep', 'lessons/.gitkeep', 'proposed.md', 'applied.md']) assert.ok(r.created.includes(f), f);
+  assert.match(fs.readFileSync(path.join(r.root, '.gitignore'), 'utf8'), /\.the-vault\//);
+  assert.match(fs.readFileSync(path.join(r.root, 'CLAUDE.md'), 'utf8'), /stage/i);
+  const cfg = loadConfig(r.root);
+  assert.equal(cfg.schedule.at, '03:00');
+  assert.equal(cfg.git.push, false);
+  const env = { ...process.env, VAULT_PROJECTS_DIR: path.join(os.tmpdir(), 'no-such-projects-' + Math.random()) };
+  const res = tick(r.root, cfg, { runner: () => { throw new Error('nothing to do: no model call'); }, env, noGit: true });
+  assert.equal(res.ok, true, res.summary);
+  assert.deepEqual(lint(r.root, loadConfig(r.root)).filter((f) => f.level === 'error'), []);
+});

@@ -6,6 +6,7 @@ export const DEFAULT_RULES = [
   'Zero results mean wrong words, not absence. Retry with the concept, the artifact name and the system name.',
   'Cite what you retrieve, inline: (from vault: <page path>).',
   'raw/ is append-only. Never edit or delete a file under it.',
+  'When the user tells you something to keep ("remember that ...", a decision, a gotcha) or shares material, stage it: `{cmd} stage --name <slug> --stdin` with the text on stdin. It is placed on a page automatically.',
   'Append one line to log.md for each change you make to the vault.',
 ];
 

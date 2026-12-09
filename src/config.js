@@ -1,13 +1,24 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseYaml } from './yaml.js';
 
 export const DEFAULTS = Object.freeze({
   types: ['concept', 'decision', 'runbook', 'reference', 'plan'],
-  dirs: { raw: 'raw', wiki: 'wiki' },
+  dirs: { raw: 'raw', wiki: 'wiki', inbox: 'inbox', lessons: 'lessons' },
   router: { rules: 'default', open: ['hot.md', 'index.md'], max_bytes: 2048 },
   triggers: { max_per_event: 3 },
   stale_days: 90,
+  // Automatic loop. Every block can be tuned in vault.yaml; `exclude: true` turns a step off.
+  session_knowledge: { exclude: false, settle_hours: 6, max_calls: 20, chunk_chars: 120000, max_items: 40, since: null, repos: [], skip: [] },
+  integrate: { exclude: false, max_calls: 30, max_facts: 40, page_facts: 12, chunk_chars: 24000, skip: [] },
+  lessons: { exclude: false, max_calls: 6 },
+  inbox: { routes: {}, categories: ['sources', 'notes'] },
+  schedule: { at: '03:00', catch_up_hours: 6, stale_hours: 25 },
+  git: { commit: true, push: false },
+  // Which page types the agent may append to on its own. `silent`: facts are not added (a decision record
+  // is a point in time). `never`: only a person edits (plans). Anything else is proposed, not applied.
+  authority: { auto: ['concept', 'reference', 'runbook'], silent: ['decision'], never: ['plan'] },
 });
 
 /** @param {any} base @param {any} over */
@@ -35,16 +46,47 @@ export function findRoot(start, env = process.env) {
   for (;;) {
     if (fs.existsSync(path.join(dir, 'vault.yaml'))) return dir;
     const parent = path.dirname(dir);
-    if (parent === dir) return null;
+    if (parent === dir) break;
     dir = parent;
   }
+  // Not inside a vault: use the one recorded by `init`/`install`/`schedule --install`, so a session in any
+  // project can still reach it.
+  const ptr = pointerFile(env);
+  try {
+    const r = fs.readFileSync(ptr, 'utf8').trim();
+    if (r && fs.existsSync(path.join(r, 'vault.yaml'))) return path.resolve(r);
+  } catch {
+    /* none recorded */
+  }
+  return null;
+}
+
+/** Where the default vault's path is recorded. `THE_VAULT_HOME` overrides the home folder (tests). @param {NodeJS.ProcessEnv} [env] */
+export function pointerFile(env = process.env) {
+  const home = env.THE_VAULT_HOME || path.join(os.homedir(), '.config', 'the-vault');
+  return path.join(home, 'root');
+}
+
+/** Record `root` as the default vault. @param {string} root @param {NodeJS.ProcessEnv} [env] */
+export function recordRoot(root, env = process.env) {
+  const f = pointerFile(env);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, path.resolve(root) + '\n');
+  return f;
+}
+
+/** Folder for machine state (locks, progress, logs). Not content: kept out of git. @param {string} root */
+export function stateDir(root) {
+  const d = path.join(root, '.the-vault');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
 }
 
 /** @param {string} root */
 export function loadConfig(root) {
   const file = path.join(root, 'vault.yaml');
   const user = fs.existsSync(file) ? parseYaml(fs.readFileSync(file, 'utf8')) : {};
-  return merge(DEFAULTS, user);
+  return structuredClone(merge(DEFAULTS, user)); // never hand out the shared defaults: a caller may edit its copy
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.claude', '.obsidian']);

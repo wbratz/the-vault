@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walk, rel } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
+import { sourceFiles } from './inbox.js';
 
 /**
  * Split text into lowercase search tokens. Splits on separators and case changes, and also keeps
@@ -30,10 +31,20 @@ function count(tokens) {
  * @param {{raw?: boolean}} opts
  */
 function loadDocs(root, config, opts) {
-  const files = walk(path.join(root, config.dirs.wiki));
+  const wikiFiles = walk(path.join(root, config.dirs.wiki));
   const learned = path.join(root, config.dirs.raw, 'session-knowledge');
-  if (opts.raw) files.push(...walk(path.join(root, config.dirs.raw), ['.md', '.txt']));
-  else files.push(...walk(learned));
+  const rawFiles = opts.raw ? walk(path.join(root, config.dirs.raw), ['.md', '.txt']) : [];
+  // The source lane: staged and routed sources no wiki page mentions yet stay in default search, so a note
+  // told to a session a minute ago is findable. A page mentions a source by its vault-relative path or its
+  // file name. Learned session knowledge is in the lane until integrate marks it, whatever cites it.
+  const sources = sourceFiles(root, config);
+  const wikiText = sources.length ? wikiFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n') : '';
+  const lane = new Set();
+  for (const f of sources) {
+    if (f.startsWith(learned + path.sep) || (!wikiText.includes(rel(root, f)) && !wikiText.includes(path.basename(f)))) lane.add(f);
+  }
+  const files = [...new Set([...wikiFiles, ...rawFiles, ...(opts.raw ? sources : []), ...lane])];
+  const wikiSet = new Set(wikiFiles);
   return files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
@@ -42,7 +53,7 @@ function loadDocs(root, config, opts) {
     const about = asList(fm.data.about).join(' ');
     const stat = fs.statSync(file);
     return {
-      learned: file.startsWith(learned + path.sep),
+      lane: lane.has(file) ? 'source' : wikiSet.has(file) ? 'wiki' : 'raw',
       path: rel(root, file),
       type: fm.data.type ? String(fm.data.type) : null,
       title,
@@ -89,7 +100,7 @@ export function search(root, config, query, opts = {}) {
       const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
       score += (idf * (w * (k + 1))) / (w + k * (1 - b + (b * d.len) / avgLen));
     }
-    if (d.learned) score *= 0.6;
+    if (d.lane === 'source') score *= 0.6;
     if (matched) scored.push({ d, score, matched });
   }
   const all = scored.filter((s) => s.matched === terms.length).sort((a, b2) => b2.score - a.score);
@@ -99,6 +110,7 @@ export function search(root, config, query, opts = {}) {
     const ageDays = Math.floor((now - (d.verified ? Date.parse(d.verified) || d.mtime : d.mtime)) / 86400000);
     return {
       path: d.path,
+      lane: d.lane,
       type: d.type,
       title: d.title,
       verified: d.verified,
@@ -136,6 +148,7 @@ export function formatResults(results, query) {
     const meta = [r.type ? `[${r.type}]` : '', r.title].filter(Boolean).join(' ');
     lines.push(`${r.path} ${meta}${r.partial ? '  (partial match)' : ''}`);
     const notes = [];
+    if (r.lane === 'source') notes.push('source: not on a wiki page yet');
     if (r.verified) notes.push(`verified ${r.verified}`);
     if (r.stale) notes.push(`stale: ${r.stale}d old, re-check`);
     if (notes.length) lines.push(`  (${notes.join(' · ')})`);

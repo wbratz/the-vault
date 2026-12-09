@@ -35,6 +35,18 @@ types: [${types.join(', ')}]
 router:
   open: [hot.md, index.md]
 stale_days: ${DEFAULTS.stale_days}
+# The automatic loop (the-vault tick) has working defaults. Uncomment to tune:
+# session_knowledge:
+#   settle_hours: 6        # a session is read this long after you stop typing in it
+#   max_calls: 20          # model calls per run
+#   repos: []              # only sessions in these folders; empty = every interactive session
+# git:
+#   commit: true           # commit the knowledge files after each run
+#   push: false
+# authority:               # which page types the agent may append to on its own
+#   auto: [concept, reference, runbook]
+#   silent: [decision]
+#   never: [plan]
 `,
     'index.md': `# ${name}: index
 
@@ -54,6 +66,16 @@ What is active right now. Keep this short: a few lines the agent should know at 
 Vault created with \`the-vault init\`.
 `,
     'raw/.gitkeep': '',
+    'inbox/.gitkeep': '',
+    'lessons/.gitkeep': '',
+    'proposed.md': `# Proposed
+
+Changes to what a page already says, and lessons from corrections. A person reads these; the agent never applies them.
+`,
+    'applied.md': `# Applied
+
+Additions the agent already made to curated pages. Nothing here needs approval: skim it, or revert with git.
+`,
     'wiki/how-this-vault-works.md': `---
 type: ${starterType}
 about: [this-vault]
@@ -98,10 +120,12 @@ Rules:
 4. Every page under \`wiki/\` starts with frontmatter (\`type\`, \`about\`). Claims someone would act on end with a source tag.
 5. Append one line to \`log.md\` for each change you make.
 6. Changing a stated opinion needs a person: write the proposal to \`proposed.md\` instead.
+7. When the user tells you something to keep, or shares material, run \`the-vault stage --name <slug> --stdin\` (text on stdin). It is routed to \`raw/\` and placed on a page automatically. Never write into \`raw/\` by hand.
 
-Layout: \`raw/\` sources, \`wiki/\` pages, \`index.md\` catalog, \`hot.md\` active items, \`log.md\` history, \`vault.yaml\` config. Run \`the-vault lint\` before finishing.
+Layout: \`inbox/\` staged notes, \`raw/\` sources (\`raw/session-knowledge/\` is read from your sessions), \`wiki/\` pages, \`index.md\` catalog, \`hot.md\` active items, \`log.md\` history, \`vault.yaml\` config. Run \`the-vault lint\` before finishing.
 `,
-    '.gitignore': `.DS_Store
+    '.gitignore': `.the-vault/
+.DS_Store
 node_modules/
 .claude/settings.local.json
 CLAUDE.local.md

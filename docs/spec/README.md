@@ -1,4 +1,4 @@
-# Spec (v0.3 draft)
+# Spec (v0.4 draft)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 
@@ -20,7 +20,12 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [search.md](search.md) | `the-vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
 | [init.md](init.md) | `the-vault init` creates a working vault in one command | A blank folder as the first experience |
 | [recall.md](recall.md) | `the-vault recent` and a hook that answers "what did we just talk about" from the live transcripts | Work in one session being invisible to the next |
-| [learn.md](learn.md) | `the-vault learn` stores a finished session's lasting knowledge in `raw/`, each item with a verified quote | A decision or gotcha known only to a session that is gone |
+| [learn.md](learn.md) | Stores each finished session's lasting knowledge in `raw/`, every item with a verified quote | A decision or gotcha known only to a session that is gone |
+| [integrate.md](integrate.md) | Appends new facts to the one page each bears on, with provenance, and writes new pages once two sources agree | Knowledge stranded in `raw/` |
+| [inbox.md](inbox.md) | `the-vault stage` takes what you tell a session; routing moves it to `raw/`; search finds it at once | A note that dies in one session |
+| [lessons.md](lessons.md) | Turns your corrections into rule proposals | Being told the same thing twice |
+| [tick.md](tick.md) | One run does all of the above, under one lock, with a catch-up at session start | A memory that needs someone to run commands |
+| [schedule.md](schedule.md) | Installs the daily run: launchd, systemd or cron | A loop that stops when you forget |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
 The host contract (what Claude Code gives a hook, and its limits) is in [hooks-contract.md](hooks-contract.md).
@@ -36,7 +41,7 @@ The host contract (what Claude Code gives a hook, and its limits) is in [hooks-c
 
 ## Not yet
 
-Placing learned items on wiki pages, scheduled learning, nightly ingest and compile, drift detection against sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
+Drift detection of pages against newer sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
 
 ## Layout of a vault
 

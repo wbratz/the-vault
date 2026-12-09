@@ -8,7 +8,7 @@
       "name": "the-vault",
       "source": "./",
       "description": "Session-start router and file-triggered rules for a Markdown knowledge vault.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "category": "productivity",
       "tags": ["context-engineering", "knowledge-management", "hooks"]
     }

@@ -3,6 +3,7 @@ import { renderRouter } from './router.js';
 import { evaluateTriggers } from './triggers.js';
 import { vaultCommand } from './cmd.js';
 import { recallContext } from './recall.js';
+import { kickCatchUp, lastTick } from './schedule.js';
 
 /**
  * Handle one hook event. Fails open: any problem returns no output.
@@ -25,7 +26,14 @@ export function runHook(event, stdinText, env = process.env) {
     if (!root) return none;
     const config = loadConfig(root);
     if (event === 'session-start') {
-      return out('SessionStart', renderRouter(root, config, env.VAULT_CMD || vaultCommand()));
+      const cmd = env.VAULT_CMD || vaultCommand();
+      let extra = '';
+      // Self-heal: if the scheduled run is overdue (a laptop that was asleep), start it now, detached, at most
+      // once per catch_up_hours. A session never waits for it. VAULT_AUTO=off stops the spawn, not the warning.
+      if (env.VAULT_AUTO !== 'off') kickCatchUp(root, cmd, { env, config });
+      const t = lastTick(root);
+      if (t && t.ok === false) extra = `\n\n⚠ the-vault: the last automatic run had failures (${t.summary}). See log.md, or run \`${cmd} doctor\`.`;
+      return out('SessionStart', renderRouter(root, config, cmd) + extra);
     }
     if (event === 'pre-tool-use') {
       const r = evaluateTriggers(input, root, config, env);

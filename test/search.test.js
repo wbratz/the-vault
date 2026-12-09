@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, page, NOW } from './helpers.js';
@@ -50,4 +52,46 @@ test('flags a stale page and prints the no-match hint', () => {
 test('limit is respected', () => {
   const root = makeVault(files);
   assert.equal(search(root, loadConfig(root), 'retry backoff key', { now: NOW, limit: 1 }).length, 1);
+});
+
+test('source lane: a staged note is found by default, and drops out once a wiki page cites it', () => {
+  const root = makeVault({
+    'inbox/deploy-freeze.md': '# Deploy freeze\n\nNo deploys on Fridays after noon.\n\nStaged 2026-12-08.\n',
+    'raw/notes/old-note.md': '# Old note\n\nzebra crossing detail\n',
+  });
+  const cfg = loadConfig(root);
+  const r = search(root, cfg, 'deploys fridays', { now: NOW });
+  assert.equal(r[0].path, 'inbox/deploy-freeze.md');
+  assert.equal(r[0].lane, 'source');
+  assert.match(formatResults(r, 'x'), /source: not on a wiki page yet/);
+  assert.ok(search(root, cfg, 'zebra', { now: NOW }).some((x) => x.path === 'raw/notes/old-note.md'));
+
+  fs.mkdirSync(path.join(root, 'wiki'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'wiki/freeze.md'), page('concept', 'deploys', '# Freeze\n\nSee inbox/deploy-freeze.md for the origin.\n'));
+  fs.writeFileSync(path.join(root, 'wiki/zebra.md'), page('concept', 'misc', '# Misc\n\nFrom old-note.md.\n'));
+  assert.ok(!search(root, cfg, 'deploys fridays', { now: NOW }).some((x) => x.path === 'inbox/deploy-freeze.md'));
+  assert.ok(!search(root, cfg, 'zebra', { now: NOW }).some((x) => x.path === 'raw/notes/old-note.md'));
+  const rawHit = search(root, cfg, 'deploys fridays', { now: NOW, raw: true }).find((x) => x.path === 'inbox/deploy-freeze.md');
+  assert.ok(rawHit);
+  assert.notEqual(rawHit.lane, 'source');
+});
+
+test('source lane: a curated page outranks an equal match in the lane', () => {
+  const root = makeVault({
+    'wiki/q.md': page('concept', 'quokka', '# Quokka habits\n\nQuokka habits are documented here.\n', 'verified: 2026-12-01\n'),
+    'inbox/q.md': '# Quokka habits\n\nQuokka habits are documented here.\n',
+  });
+  const r = search(root, loadConfig(root), 'quokka habits', { now: NOW });
+  assert.equal(r[0].path, 'wiki/q.md');
+  assert.equal(r[1].path, 'inbox/q.md');
+  assert.ok(r[0].score > r[1].score);
+});
+
+test('source lane: session knowledge stays in the lane even when a page cites it', () => {
+  const root = makeVault({
+    'raw/session-knowledge/s.md': '# Session\n\nokapi gotcha\n',
+    'wiki/c.md': page('concept', 'x', '# X\n\nsee s.md\n'),
+  });
+  const r = search(root, loadConfig(root), 'okapi', { now: NOW });
+  assert.equal(r[0].lane, 'source');
 });
