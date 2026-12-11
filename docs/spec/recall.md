@@ -40,3 +40,7 @@ Storing what a session learned: see [learn.md](learn.md). Recall is episodic and
 
 - Sessions from the current repo older than the newest five are not offered. A "more from this repo" line would help when one repo dominates.
 - A fire log to count how often a recall ask is repeated would show whether recall answered it.
+
+## Mixed-host recall
+
+Eligible Claude and opted-in Codex sessions share one newest-user-prompt ordering. Results identify their host. The current session is excluded by its host and native ID. The same private-session settings apply to CLI recall and automatic recall. [Agent hosts](hosts.md)

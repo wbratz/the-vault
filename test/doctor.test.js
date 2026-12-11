@@ -114,7 +114,7 @@ test('a default vault pointer to another vault warns; a missing transcripts fold
   fs.rmSync(s.projects, { recursive: true });
   const f = run(s);
   assert.equal(find(f, 'default vault').level, 'warn');
-  assert.match(find(f, 'default vault').message, /\/somewhere\/else/);
+  assert.match(find(f, 'default vault').message, /[\\/]somewhere[\\/]else/);
   assert.equal(find(f, 'transcripts').level, 'warn');
 });
 

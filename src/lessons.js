@@ -9,65 +9,18 @@ import path from 'node:path';
 import { walk, rel } from './config.js';
 import { extract, listSchema, BinaryUnavailable } from './llm.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
-import { privateFile } from './recent.js';
+import { privateId, privateIds, within } from './hosts/index.js';
+import { projectsDir } from './hosts/claude.js';
+import { readLessonSession, resolveSource } from './transcripts.js';
+import { hasSecret } from './privacy.js';
 
 export const MAX_SIGNALS_PER_SESSION = 6;
 const QUOTE_CHARS = 160; // the user turn as written into the queue line
 const EVIDENCE_QUOTE_CHARS = 200; // the quote in a proposal's Evidence bullet
 const CONTEXT_CHARS = 1500; // assistant text before the turn, and the turn itself, in the prompt
 const BATCH_SIZE = 8;
-const INTERACTIVE = new Set(['cli', 'claude-desktop']);
-
-// ---------------------------------------------------------------------------------------------- real user turns
-
-// A user-role message starting with one of these was written by the harness, a hook, a command or another agent.
-const INJECTED_PREFIXES = [
-  '<system-reminder>', '<command-name>', '<command-message>', '<command-args>', '<local-command-', '<task-notification>',
-  '<teammate-message', '<cross-session-message', '<agent-message', '<user-prompt-submit-hook>', '<bash-input>',
-  '<bash-stdout>', '<bash-stderr>', '[SYSTEM NOTIFICATION', '[Request interrupted',
-  'This session is being continued from a previous conversation', 'Caveat: The messages below',
-];
-// ...and these anywhere mean a relayed message, never the user's own words.
-const INJECTED_ANYWHERE = ['<teammate-message', '<task-notification>', '<cross-session-message'];
-const SYSTEM_REMINDER_RE = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
-// The closing tag sometimes repeats the id: </pasted_content id="f957">.
 const PASTED_RE = /<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content\b[^>]*>/g;
-// A pasted chat thread ("Alex Smith 11:50 AM ...") is someone else's words.
 const CHAT_PASTE_RE = /\b\d{1,2}:\d{2}\s?[AP]M\b/;
-
-function textOf(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return null;
-  if (content.some((b) => b && b.type === 'tool_result')) return null;
-  return content.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n');
-}
-
-/** The text of a turn the user typed, or null for anything else (tool result, meta, sidechain, queued by a tool). */
-function rawUserText(o) {
-  if (o.type === 'user') {
-    if (o.isMeta || o.isSidechain || o.isCompactSummary) return null;
-    const origin = o.origin && o.origin.kind;
-    if (origin && origin !== 'human') return null;
-    return textOf(o.message && o.message.content);
-  }
-  if (o.type === 'attachment') {
-    // A message typed while the assistant was working is folded into the running turn as a queued command.
-    const a = o.attachment || {};
-    if (a.type !== 'queued_command') return null;
-    if (!(a.origin && a.origin.kind === 'human') && !a.humanTurn) return null;
-    if (a.commandMode && a.commandMode !== 'prompt') return null;
-    return textOf(a.prompt);
-  }
-  return null;
-}
-
-function cleanUser(text) {
-  const t = text.replace(SYSTEM_REMINDER_RE, '').trim();
-  if (!t || INJECTED_PREFIXES.some((p) => t.startsWith(p))) return null;
-  if (INJECTED_ANYWHERE.some((m) => t.includes(m))) return null;
-  return t;
-}
-
 export function stripPasted(text) {
   return String(text || '').replace(PASTED_RE, ' ').trim();
 }
@@ -75,50 +28,6 @@ const collapse = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 function clip(text, n) {
   const t = collapse(text);
   return t.length <= n ? t : t.slice(0, n - 3).trimEnd() + '...';
-}
-
-/**
- * Read a transcript whole. Events are real user turns and assistant prose, keyed by the 1-based JSONL line number
- * (stable while the file grows). `entry` and `teammate` come from the first lines that carry them.
- * @param {string} file
- * @returns {{events: {line: number, role: 'user'|'assistant', text: string}[], entry: string|null, teammate: boolean, cwd: string|null}}
- */
-export function readSession(file) {
-  const events = [];
-  const seen = new Set();
-  let entry = null;
-  let teammate = false;
-  let cwd = null;
-  const lines = fs.readFileSync(file, 'utf8').split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    let o;
-    try {
-      o = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (!o || typeof o !== 'object') continue;
-    if (!entry && typeof o.entrypoint === 'string') entry = o.entrypoint;
-    if (o.agentName) teammate = true;
-    if (typeof o.cwd === 'string') cwd = o.cwd;
-    const n = i + 1;
-    if (o.type === 'assistant' && !o.isSidechain) {
-      const c = o.message && o.message.content;
-      if (Array.isArray(c)) {
-        const t = c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n').trim();
-        if (t) events.push({ line: n, role: 'assistant', text: t });
-      }
-      continue;
-    }
-    const raw = rawUserText(o);
-    if (raw === null || raw === undefined) continue;
-    const text = cleanUser(raw);
-    if (text === null || seen.has(text)) continue; // a queued message can be written twice
-    seen.add(text);
-    events.push({ line: n, role: 'user', text });
-  }
-  return { events, entry, teammate, cwd };
 }
 
 // ---------------------------------------------------------------------------------------------- redirect phrasing
@@ -216,6 +125,15 @@ const MANUAL_RE = /^manual-lesson:\s*(?<scope>[^/]+?)\s*\/\s*(?<ref>\S+)\s+"(?<r
 const SESSION_RE = /^session-knowledge:\s*(?<scope>[^/]+?)\s*\/\s*(?<ref>\S+)\s+"(?<rule>.*)"\s+(?:—|--)\s+why:\s*(?<why>.*?)\s+(?:—|--)\s+source:\s*(?<source>\S+?)#line=(?<line>\d+)$/;
 const SOURCE_KEY_RE = /source:\s*(\S+#turn=\d+)/g;
 
+function correctionKey(body) {
+  const redirect = REDIRECT_RE.exec(body);
+  const knowledge = SESSION_RE.exec(body);
+  const g = (redirect || knowledge)?.groups;
+  if (!g || !g.source.startsWith('codex://')) return null;
+  const text = (g.quote || g.rule).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return g.source + '#line=' + (g.turn || g.line) + ' ' + text;
+}
+
 const queueFile = (root, config) => path.join(root, config.dirs.lessons, 'pending.md');
 const proposedFile = (root) => path.join(root, 'proposed.md');
 const dayOf = (now) => new Date(now ?? Date.now()).toISOString().slice(0, 10);
@@ -262,15 +180,22 @@ export function appendPending(root, config, lines, now) {
   let text = readText(file);
   if (text === null) text = LESSONS_HEADER;
   const have = new Set();
+  const corrections = new Set();
   for (const l of text.split('\n')) {
     const m = ENTRY_RE.exec(l);
-    if (m) have.add(m[2].replace(/\s+\[COMPILED[^\]]*\]$/, ''));
+    if (!m) continue;
+    const body = m[2].replace(/\s+\[COMPILED[^\]]*\]$/, '');
+    have.add(body);
+    const key = correctionKey(body);
+    if (key) corrections.add(key);
   }
   const add = [];
   for (const raw of lines) {
     const bare = String(raw).replace(/^\s*-\s+\[\d{4}-\d{2}-\d{2}\]\s+/, '').trim();
-    if (!bare || have.has(bare)) continue;
+    const key = correctionKey(bare);
+    if (!bare || have.has(bare) || (key && corrections.has(key))) continue;
     have.add(bare);
+    if (key) corrections.add(key);
     add.push(`- [${dayOf(now)}] ${bare}`);
   }
   if (!add.length) return 0;
@@ -321,7 +246,7 @@ export function readQueue(root, config) {
     if ((g = REDIRECT_RE.exec(body))) {
       entries.push({ ...base, kind: 'redirect', scope: g.groups.scope, sid8: g.groups.ref.slice(0, 8), quote: g.groups.quote, source: decodeSource(g.groups.source), turn: Number(g.groups.turn) });
     } else if ((g = MANUAL_RE.exec(body))) {
-      entries.push({ ...base, kind: 'manual', scope: g.groups.scope, sid8: g.groups.sid.slice(0, 8), rule: g.groups.rule, happened: g.groups.happened });
+      entries.push({ ...base, kind: 'manual', scope: g.groups.scope, nativeId: g.groups.sid, sid8: g.groups.sid.slice(0, 8), rule: g.groups.rule, happened: g.groups.happened });
     } else if ((g = SESSION_RE.exec(body))) {
       entries.push({ ...base, kind: 'session', scope: g.groups.scope, sid8: g.groups.ref.slice(0, 8), rule: g.groups.rule, happened: g.groups.why, source: decodeSource(g.groups.source), turn: Number(g.groups.line) });
     }
@@ -368,11 +293,6 @@ function markCompiled(root, config, texts, now) {
 
 // ---------------------------------------------------------------------------------------------- mining
 
-function readPrivate(env) {
-  const t = readText(privateFile(env));
-  return new Set((t || '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
-}
-
 /**
  * Queue the redirections found in transcripts. No model call. At most 6 per session, counting those queued
  * on earlier runs; keys already queued (compiled or not) are skipped. Headless runs, teammates and private
@@ -382,21 +302,22 @@ function readPrivate(env) {
  * @returns {{sessions: number, signals: number, added: number, lines: string[]}}
  */
 export function mineLessons(root, config, opts) {
-  const priv = readPrivate(opts.env || process.env);
+  const env = opts.env || process.env;
+  if (env.VAULT_OFF === '1' || config.lessons?.exclude) return { sessions: 0, signals: 0, added: 0, lines: [] };
   const existing = new Set(queuedKeys(root, config));
   const lines = [];
   const sids = new Set();
   for (const file of [...new Set(opts.files || [])]) {
-    const sid = path.basename(file, '.jsonl');
-    if (priv.has(sid)) continue;
+    const source = resolveSource(file, root, config, { env, now: Number(opts.now ?? Date.now()) });
+    if (!source) continue;
+    const sid = source.sessionId;
     let s;
     try {
-      s = readSession(file);
+      s = readLessonSession(source);
     } catch {
       continue; // unreadable or vanished
     }
-    if (!INTERACTIVE.has(s.entry) || s.teammate) continue;
-    const src = encodeSource(file);
+    const src = encodeSource(source.source);
     let budget = MAX_SIGNALS_PER_SESSION - [...existing].filter((k) => k.startsWith(src + '#')).length;
     const scope = scopeOf(s.cwd ? path.basename(s.cwd) : '');
     const users = s.events.filter((e) => e.role === 'user');
@@ -541,9 +462,9 @@ function evidenceBullet(e, userText) {
     quote = clip(e.happened, EVIDENCE_QUOTE_CHARS);
   } else if (e.kind === 'session') {
     where = `session ${e.sid8}, from its session knowledge (\`${e.source}#line=${e.turn}\`)`;
-    quote = clip(e.happened, EVIDENCE_QUOTE_CHARS);
+    quote = clip(userText || e.happened, EVIDENCE_QUOTE_CHARS);
   } else {
-    where = `session ${e.sid8}, turn ${e.turn}`;
+    where = e.source.startsWith('codex://') ? `\`${e.source}#line=${e.turn}\`` : `session ${e.sid8}, turn ${e.turn}`;
     quote = userText ? clip(stripPasted(userText), EVIDENCE_QUOTE_CHARS).replace(/"/g, "'") : e.quote;
   }
   return `- Evidence: ${where}: "${quote}".`;
@@ -590,7 +511,51 @@ function addEvidence(content, title, bullet) {
  */
 export function drainLessons(root, config, opts = {}) {
   const res = { batches: 0, proposals: 0, duplicates: 0, noise: 0, covered: 0, errors: [], titles: [] };
-  const { entries } = readQueue(root, config);
+  const env = opts.env || process.env;
+  const ids = privateIds(env);
+  if (!ids || env.VAULT_OFF === '1' || config.lessons?.exclude) return res;
+  const sourceOptions = { env, now: Number(opts.now ?? Date.now()) };
+  const sources = new Map();
+  const sourceOf = (ref) => {
+    if (!sources.has(ref)) sources.set(ref, resolveSource(ref, root, config, sourceOptions));
+    return sources.get(ref);
+  };
+  const events = new Map();
+  const ctx = (e) => {
+    if (!events.has(e.source)) {
+      let ev = [];
+      try {
+        const source = sourceOf(e.source);
+        if (source) ev = readLessonSession(source).events;
+      } catch {
+        /* the transcript is gone */
+      }
+      events.set(e.source, ev);
+    }
+    return turnContext(events.get(e.source), e.turn);
+  };
+  const { entries: queued } = readQueue(root, config);
+  const entries = queued.filter((e) => {
+    if (hasSecret([e.quote, e.rule, e.happened, e.scope])) return false;
+    if (e.kind === 'manual') return !privateId(ids, 'claude', e.nativeId);
+    if (e.source.startsWith('codex://')) {
+      if (!sourceOf(e.source)) return false;
+      const [, user] = ctx(e);
+      return !!user && (e.kind !== 'redirect' || queueQuote(user) === e.quote);
+    }
+    if (e.kind === 'redirect') {
+      if (sourceOf(e.source)) return true;
+      // Legacy Claude queue entries retain their verified quote after the source is removed.
+      let missing = false;
+      try { fs.lstatSync(e.source); } catch (error) { missing = error.code === 'ENOENT'; }
+      return missing && path.isAbsolute(e.source) && within(e.source, projectsDir(env)) &&
+        !config.session_knowledge?.exclude && !config.session_knowledge?.since &&
+        !config.session_knowledge?.repos?.length && !config.session_knowledge?.skip?.length &&
+        !privateId(ids, 'claude', path.basename(e.source, '.jsonl'));
+    }
+    const sid = path.basename(e.source).match(/^session-(.+?)-knowledge(?:-\d+)?\.md$/)?.[1];
+    return !sid || !(sid.startsWith('codex-') ? privateId(ids, 'codex', sid.slice(6)) : privateId(ids, 'claude', sid));
+  });
   if (!entries.length) return res;
   const maxCalls = opts.maxCalls ?? (config.lessons && config.lessons.max_calls) ?? 6;
   const size = Math.max(1, opts.batchSize || BATCH_SIZE);
@@ -600,19 +565,6 @@ export function drainLessons(root, config, opts = {}) {
     if (known.has(p)) return true;
     const abs = path.resolve(root, p);
     return abs.startsWith(path.resolve(root) + path.sep) && fs.existsSync(abs) && fs.statSync(abs).isFile();
-  };
-  const events = new Map();
-  const ctx = (e) => {
-    if (!events.has(e.source)) {
-      let ev = [];
-      try {
-        ev = readSession(e.source).events;
-      } catch {
-        /* the transcript is gone */
-      }
-      events.set(e.source, ev);
-    }
-    return turnContext(events.get(e.source), e.turn);
   };
   const pfile = proposedFile(root);
   const stamp = dayOf(opts.now);
@@ -626,9 +578,9 @@ export function drainLessons(root, config, opts = {}) {
     const titles = [...open.values(), ...[...fresh.values()].map((f) => f.title)];
     let out;
     try {
-      out = extract(buildPrompt(batch, ctx, pages, titles), { schema: VERDICT_SCHEMA, decides: true, runner: opts.runner });
+      out = extract(buildPrompt(batch, ctx, pages, titles), { schema: VERDICT_SCHEMA, decides: true, runner: opts.runner, env });
     } catch (ex) {
-      res.errors.push(String((ex && ex.message) || ex).slice(0, 300));
+      res.errors.push(ex instanceof BinaryUnavailable || /^model exited \d+$/.test(ex.message) ? ex.message : 'lesson model call failed');
       if (ex instanceof BinaryUnavailable) break;
       continue; // the batch stays pending
     }
@@ -646,6 +598,7 @@ export function drainLessons(root, config, opts = {}) {
         return;
       }
       const rule = collapse(v.rule);
+      if (hasSecret(v)) return;
       if (!rule) {
         res.errors.push(`item ${i}: a lesson with no rule; left pending`);
         return;
@@ -660,7 +613,7 @@ export function drainLessons(root, config, opts = {}) {
         return;
       }
       const verdict = { ...v, gap, covered_by: covered };
-      const bullet = evidenceBullet(e, e.kind === 'redirect' ? ctx(e)[1] : '');
+      const bullet = evidenceBullet(e, e.kind === 'redirect' || e.source.startsWith('codex://') ? ctx(e)[1] : '');
       const dup = collapse(v.duplicate_of || '');
       let key = null;
       if (/^#\d+$/.test(dup)) key = landed.get(Number(dup.slice(1))) ?? null;

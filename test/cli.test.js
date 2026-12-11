@@ -64,12 +64,12 @@ test('router hint names a command that works: node "<abs>" when vault is not on 
     env: { ...process.env, PATH: '/usr/bin:/bin' },
   });
   const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-  assert.match(text, /node ".*bin\/the-vault\.js" search/);
+  assert.match(text, /node ".*bin[\\/]the-vault\.js" search/);
 });
 
 test('init --hooks installs for every project, in a temp HOME only; install --remove undoes it', () => {
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-g-'));
-  const env = { ...process.env, HOME: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
+  const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
   const dir = path.join(tmp, 'v');
   const r = run(['init', dir, '--yes', '--hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp });
   assert.equal(r.status, 0, r.stderr);
@@ -88,7 +88,7 @@ test('init --hooks installs for every project, in a temp HOME only; install --re
 
 test('init --local-hooks keeps the hooks inside the vault and leaves the home alone', () => {
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-l-'));
-  const env = { ...process.env, HOME: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
+  const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
   const dir = path.join(tmp, 'v');
   assert.equal(run(['init', dir, '--yes', '--local-hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp }).status, 0);
   assert.ok(fs.existsSync(path.join(dir, '.claude', 'settings.json')));

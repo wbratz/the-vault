@@ -9,5 +9,5 @@ const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'te
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js')).sort().map((f) => path.join(dir, f));
 // Tests must never touch the real machine: a throwaway home for the default-vault pointer and any scheduler files.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'the-vault-test-home-'));
-const r = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit', env: { ...process.env, VAULT_AUTO: 'off', THE_VAULT_HOME: path.join(home, 'cfg'), HOME: home } });
+const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files], { stdio: 'inherit', env: { ...process.env, VAULT_AUTO: 'off', THE_VAULT_HOME: path.join(home, 'cfg'), HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude') } });
 process.exit(r.status ?? 1);

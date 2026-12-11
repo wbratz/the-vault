@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir, stripQuoted } from './triggers.js';
+import { writeAtomic } from './delivery.js';
 
 /**
  * Standing rules: things the person had to tell the agent more than once, kept as a small register and shown at
@@ -108,8 +109,7 @@ function readSession(sessionId, env) {
 }
 
 function writeSession(sessionId, st, env) {
-  fs.mkdirSync(stateDir(env), { recursive: true });
-  fs.writeFileSync(sessionFile(sessionId, env), JSON.stringify(st));
+  writeAtomic(sessionFile(sessionId, env), JSON.stringify(st));
 }
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);

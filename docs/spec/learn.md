@@ -40,3 +40,7 @@ Transcript text goes to the model through your own `claude` login, as in any ses
 | `VAULT_WORK_MODEL` / `VAULT_DECIDE_MODEL` | model for extraction / for verdicts |
 | `VAULT_LLM_CMD` | replace `claude -p` with an executable that reads the prompt on stdin and prints JSON |
 | `VAULT_PROJECTS_DIR` | read transcripts from here instead of `~/.claude/projects` |
+
+## Codex source sessions
+
+Capture requires an explicit allowlist and a local activation cutoff. Manual selection accepts `codex:<native-id>` and still enforces source policy. The extraction backend stays independent of the source host. Checkpoints record a prefix digest and file identity on new writes. Replaced, truncated or changed prefixes are skipped and reported as checkpoint conflicts. Existing Claude checkpoint records remain readable. [Agent hosts](hosts.md)

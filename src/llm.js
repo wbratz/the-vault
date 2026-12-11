@@ -15,7 +15,7 @@ function envelope(stdout) {
     if (!m) throw new Error('the model printed no JSON');
     j = JSON.parse(m[0]);
   }
-  if (j && j.is_error) throw new Error(`model error: ${String(j.result || '').slice(0, 200)}`);
+  if (j && j.is_error) throw new Error('model returned an error');
   if (j && j.structured_output && typeof j.structured_output === 'object') return j.structured_output;
   if (j && typeof j.result === 'string') {
     const m = j.result.match(/\{[\s\S]*\}/);
@@ -39,26 +39,27 @@ export function extract(prompt, opts) {
   if (opts.runner) return opts.runner(prompt, { schema: opts.schema, decides });
   const env = opts.env || process.env;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'the-vault-llm-'));
-  const child = { ...env, VAULT_OFF: '1', CLAUDE_NO_VAULT: '1' };
+  const child = { ...env, VAULT_OFF: '1', CLAUDE_NO_VAULT: '1', VAULT_MODEL_WORKER: '1', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'the-vault-extraction', CODEX_HOME: path.join(cwd, 'codex'), VAULT_CODEX_SESSIONS_DIR: path.join(cwd, 'codex', 'sessions') };
   const cmd = env.VAULT_LLM_CMD || env.VAULT_LEARN_CMD;
   try {
     let r;
     if (cmd) {
-      r = spawnSync(cmd, [], { input: prompt, encoding: 'utf8', cwd, env: child, maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
+      const nodeScript = process.platform === 'win32' && /\.[cm]?js$/i.test(cmd);
+      r = spawnSync(nodeScript ? process.execPath : cmd, nodeScript ? [path.resolve(cmd)] : [], { input: prompt, encoding: 'utf8', cwd, env: child, maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
     } else {
       const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(opts.schema), '--tools', '', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', ''];
       const model = decides ? env.VAULT_DECIDE_MODEL || env.VAULT_LEARN_MODEL : env.VAULT_WORK_MODEL || env.VAULT_LEARN_MODEL;
       if (model) args.push('--model', model);
       r = spawnSync('claude', args, { input: prompt, encoding: 'utf8', cwd, env: child, maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
     }
-    if (r.error && r.error.code === 'ENOENT') throw new BinaryUnavailable(cmd ? `could not run ${cmd}` : 'the `claude` program is not on PATH');
-    if (r.error) throw new Error(`could not run the model: ${r.error.message}`);
+    if (r.error && r.error.code === 'ENOENT') throw new BinaryUnavailable(cmd ? 'the configured model command is unavailable' : 'the `claude` program is not on PATH');
+    if (r.error) throw new Error(`could not run the model (${r.error.code || 'unknown error'})`);
     if (r.status !== 0) {
       const detail = (r.stderr || r.stdout || '').slice(0, 300);
       const hint = !cmd && /log ?in|auth|credential|api key|401/i.test(detail) ? ' (is `claude` logged in? run `claude` once and sign in)' : '';
-      throw new Error(`model exited ${r.status}: ${detail}${hint}`);
+      throw new Error(`model exited ${r.status}${hint}`);
     }
-    return envelope(r.stdout);
+    try { return envelope(r.stdout); } catch { throw new Error('the model returned invalid structured output'); }
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

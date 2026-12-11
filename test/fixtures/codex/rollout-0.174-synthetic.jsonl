@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-09T18:00:00Z","type":"session_meta","payload":{"session_id":"synthetic-native","id":"synthetic-native","timestamp":"2026-12-09T18:00:00Z","cwd":"/project/synthetic","originator":"Codex Desktop","cli_version":"0.174.0","source":"vscode","history_mode":"paginated"}}
+{"timestamp":"2026-12-09T18:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-new"}}
+{"timestamp":"2026-12-09T18:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Synthetic wrapped context."}]}}
+{"timestamp":"2026-12-09T18:00:03Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"turn-new","item":{"type":"UserMessage","id":"item-user","content":[{"type":"text","text":"Keep retries at five.","text_elements":[]}]}}}
+{"timestamp":"2026-12-09T18:00:04Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Understood."}]}}
+{"timestamp":"2026-12-09T18:00:05Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"turn-new","item":{"type":"AgentMessage","id":"item-agent","content":[{"type":"Text","text":"Understood."}]}}}
+{"timestamp":"2026-12-09T18:00:06Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-new"}}

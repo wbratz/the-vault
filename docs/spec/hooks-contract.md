@@ -24,3 +24,7 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 - Default triggers never deny (fail open). `deliver="before"` triggers use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude".
 - Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as a plain `npx` installer that writes the same hooks into settings.
 - Other agents' hook formats are out of scope for v0.1.
+
+## Codex command hooks
+
+Pass `--host codex` to the same CLI. `SessionStart`, `UserPromptSubmit` and supported tool hooks emit native `hookSpecificOutput` context. A before-trigger uses `PreToolUse.permissionDecision: "deny"` and a cited reason. `PostToolUse` uses the documented event shape and observes only structured MCP outcomes. Stop emits a `systemMessage` from that turn's delivery metadata or `{}`. It does not request continuation. See [Agent hosts](hosts.md) and the [Codex hooks contract](https://learn.chatgpt.com/docs/hooks).

@@ -8,8 +8,8 @@ import { amendPage, ground, oneLine } from './amend.js';
 import { laneAction } from './authority.js';
 import { search } from './search.js';
 import { parseFile, keepForPages, fileSid, HOME as SESSION_HOME } from './learn.js';
-import { readPrivate } from './transcripts.js';
-import { privateFile } from './recent.js';
+import { privateIds, privateId, resolveSource, captureReady } from './hosts/index.js';
+import { hasSecret } from './privacy.js';
 
 /**
  * Fold each new raw source into the wiki pages it bears on. A source is a file under raw/ (session knowledge, a routed
@@ -182,15 +182,25 @@ function interleave(xs) {
   return out;
 }
 
+function eligibleSessionSource(root, config, rel, env, privateSessions) {
+  if (!isSession(rel, config)) return true;
+  if (!privateSessions || config.session_knowledge.exclude) return false;
+  const sid = fileSid(rel);
+  if (!sid.startsWith('codex-')) return !privateId(privateSessions, 'claude', sid);
+  const id = sid.slice(6);
+  if (!captureReady(config) || privateId(privateSessions, 'codex', id)) return false;
+  return !!resolveSource('codex://' + id, root, config, { env });
+}
+
 /** `[rel, date]` for raw sources not yet done, newest and oldest alternating (half of each run goes to the backlog). */
-export function dueSources(root, config, state, { env = process.env, private: priv = readPrivate(privateFile(env)) } = {}) {
+export function dueSources(root, config, state, { env = process.env, private: priv = privateIds(env) } = {}) {
   const ic = config.integrate;
   const skip = ic.skip.map(globRx);
   const out = [];
   for (const f of walk(path.join(root, config.dirs.raw), TEXT)) {
     const r = relTo(root, f);
     if (skip.some((rx) => rx.test(r)) || (state.sources[r] || {}).status === 'done') continue;
-    if (isSession(r, config) && priv.has(fileSid(r))) continue;
+    if (!eligibleSessionSource(root, config, r, env, priv)) continue;
     out.push([r, new Date(fs.statSync(f).mtimeMs).toISOString().slice(0, 10)]);
   }
   out.sort((a, b) => (a[1] === b[1] ? Number(isSession(a[0], config)) - Number(isSession(b[0], config)) || (a[0] < b[0] ? 1 : -1) : a[1] < b[1] ? 1 : -1));
@@ -226,7 +236,7 @@ export function chunkText(text, size) {
 }
 
 const sessionUnits = (text, per) => {
-  const items = parseFile(text).filter(keepForPages);
+  const items = parseFile(text).filter((it) => keepForPages(it) && !hasSecret(it));
   const out = [];
   for (let i = 0; i < items.length; i += per) out.push(items.slice(i, i + per));
   return out;
@@ -317,7 +327,7 @@ export function runIntegrate(root, config, opts = {}) {
   const stamp = now.toISOString().slice(0, 10);
   const env = opts.env || process.env;
   const out = emptySummary();
-  if (ic.exclude && !opts.only) return { ...out, excluded: true };
+  if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1' || (ic.exclude && !opts.only)) return { ...out, excluded: true };
   let budget = opts.maxCalls ?? ic.max_calls;
   const state = loadState(root);
   let due;
@@ -326,7 +336,7 @@ export function runIntegrate(root, config, opts = {}) {
     const abs = path.resolve(root, r);
     if (abs !== path.resolve(root) && !abs.startsWith(path.resolve(root) + path.sep)) throw new Error(`not inside the vault: ${r}`);
     if (!fs.existsSync(abs)) throw new Error(`no such file: ${r}`);
-    due = [[r, stamp]];
+    due = eligibleSessionSource(root, config, r, env, privateIds(env)) ? [[r, stamp]] : [];
   } else due = dueSources(root, config, state, { env });
   out.due = due.length;
   if (opts.dryRun) {
@@ -392,7 +402,10 @@ export function runIntegrate(root, config, opts = {}) {
           const t = tags.get(n + 1);
           if (t && t.for_assistant) {
             out.lessons++;
-            if (opts.onLesson) opts.onLesson({ scope: 'session', sid: fileSid(rel), rule: it.statement, why: it.why, source: rel, line: it.line });
+            if (opts.onLesson && it.said_by === 'user') {
+              const origin = /^- Transcript: `(codex:\/\/[\w-]+)`,/m.exec(text)?.[1];
+              opts.onLesson({ scope: 'session', sid: fileSid(rel), rule: it.statement, why: it.why, source: origin || rel, line: it.line });
+            }
             return;
           }
           const ids = t ? resolveIds(terms, t.about) : [];

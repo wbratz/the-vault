@@ -1,7 +1,11 @@
-import fs from 'node:fs';
 import { findRoot, loadConfig } from './config.js';
 import { renderRouter } from './router.js';
-import { evaluateTriggers } from './triggers.js';
+import { evaluateTriggers, stateFileFor } from './triggers.js';
+import path from 'node:path';
+import { hosts, hookAllowed, privateId, privateIds, realFile, repoAllowed } from './hosts/index.js';
+import { projectsDir, kindOf } from './hosts/claude.js';
+import { recordDelivery, turnDelivery, withDeliveryLock } from './delivery.js';
+import { hasSecret } from './privacy.js';
 import { vaultCommand } from './cmd.js';
 import { recallContext } from './recall.js';
 import { kickCatchUp, lastTick } from './schedule.js';
@@ -17,9 +21,11 @@ import { warnOnWrite } from './tags.js';
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{stdout: string, stderr: string}}
  */
-export function runHook(event, stdinText, env = process.env) {
-  const none = { stdout: '', stderr: '' };
-  if (env.VAULT_OFF === '1') return none;
+export function runHook(event, stdinText, env = process.env, host = 'claude') {
+  const codex = host === 'codex';
+  const none = { stdout: codex ? '{}\n' : '', stderr: '' };
+  if (!Object.hasOwn(hosts, host)) return { stdout: '', stderr: 'the-vault: unknown hook host\n' };
+  if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1') return none;
   try {
     let input = {};
     try {
@@ -27,46 +33,79 @@ export function runHook(event, stdinText, env = process.env) {
     } catch {
       input = {};
     }
+    input = hosts[host].normalizeHook(input || {});
+    if (!input) return none;
     const root = findRoot(input.cwd || process.cwd(), env);
     if (!root) return none;
     const config = loadConfig(root);
-    if (event === 'session-start') {
-      const cmd = env.VAULT_CMD || vaultCommand();
-      let extra = '';
-      // Self-heal: if the scheduled run is overdue (a laptop that was asleep), start it now, detached, at most
-      // once per catch_up_hours. A session never waits for it. VAULT_AUTO=off stops the spawn, not the warning.
-      if (env.VAULT_AUTO !== 'off') kickCatchUp(root, cmd, { env, config });
-      const t = lastTick(root);
-      if (t && t.ok === false) extra = `\n\n⚠ the-vault: the last automatic run had failures (${t.summary}). See log.md, or run \`${cmd} doctor\`.`;
-      if (input.source === 'compact') resetShown(input, env); // a compacted session lost the rules it was shown
-      return out('SessionStart', renderRouter(root, config, cmd, env, input.cwd || process.cwd()) + extra);
-    }
-    if (event === 'pre-tool-use') {
-      const gate = routeGate(input, root, config, env);
-      if (gate) return deny(gate.deny, 'This tool is marked down, so the call was stopped.');
-      const r = evaluateTriggers(input, root, config, env);
-      if (r && r.deny) return deny(r.deny);
-      const parts = [r && r.context, rulesForCommand(input, root, config, env), warnOnWrite(input, root, config, env)].filter(Boolean);
-      return parts.length ? out('PreToolUse', parts.join('\n\n---\n\n')) : none;
-    }
-    if (event === 'post-tool-use' || event === 'post-tool-use-failure') {
-      const r = routeObserve(event, input, root, config, env);
-      return r ? out(event === 'post-tool-use' ? 'PostToolUse' : 'PostToolUseFailure', r.context) : none;
-    }
-    if (event === 'user-prompt-submit') {
-      const parts = [rulesForPrompt(input, root, config, env), recallContext(input, env)].filter(Boolean);
-      return parts.length ? out('UserPromptSubmit', parts.join('\n\n')) : none;
-    }
-    if (event === 'stop') {
-      // Shows the person what the turn that just ended was given. Never reaches the model. Skips headless runs.
-      if (env.VAULT_SERVED === 'off' || String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk')) return none;
-      if (!input.transcript_path || !fs.existsSync(input.transcript_path)) return none;
-      const s = servedThisTurn(input.transcript_path, root, input.session_id || 'no-session', env);
-      return s ? { stdout: JSON.stringify({ systemMessage: formatServed(s) }) + '\n', stderr: '' } : none;
-    }
-    return { stdout: '', stderr: `the-vault: unknown hook event "${event}"\n` };
-  } catch (e) {
-    return { stdout: '', stderr: `the-vault: hook failed open: ${e.message}\n` };
+    if (!hookAllowed(input, root, config, env)) return none;
+    const ledger = stateFileFor(input.session_id || 'no-session', env) + '.turns';
+    const record = (...labels) => {
+      if (!codex || env.VAULT_SERVED === 'off') return;
+      try { recordDelivery(ledger, input.turn_id, labels.filter(Boolean)); } catch {
+        // A summary write cannot discard a hook response whose trigger state was committed.
+      }
+    };
+    const dispatch = () => {
+      if (event === 'session-start') {
+        const cmd = env.VAULT_CMD || vaultCommand();
+        let extra = '';
+        // Self-heal: if the scheduled run is overdue (a laptop that was asleep), start it now, detached, at most
+        // once per catch_up_hours. A session never waits for it. VAULT_AUTO=off stops the spawn, not the warning.
+        if (env.VAULT_AUTO !== 'off') kickCatchUp(root, cmd, { env, config });
+        const t = lastTick(root);
+        if (t && t.ok === false) extra = `\n\n⚠ the-vault: the last automatic run had failures (${t.summary}). See log.md, or run \`${cmd} doctor\`.`;
+        if (input.source === 'compact') resetShown(input, env); // a compacted session lost the rules it was shown
+        record('router context');
+        return out('SessionStart', renderRouter(root, config, cmd, env, input.cwd || process.cwd()) + extra);
+      }
+      if (event === 'pre-tool-use') {
+        const gate = routeGate(input, root, config, env);
+        if (gate) { record('route guidance'); return deny(gate.deny, 'the-vault: this tool is marked down, so the call was stopped.'); }
+        const r = evaluateTriggers(input, root, config, env);
+        const pages = r?.pages.map((p) => 'rule from ' + p) || [];
+        if (r?.deny) { record(...pages); return deny(r.deny); }
+        const rule = rulesForCommand(input, root, config, env);
+        const warning = warnOnWrite(input, root, config, env);
+        record(...pages, rule && 'standing rules', warning && 'write guidance');
+        const parts = [r?.context, rule, warning].filter(Boolean);
+        return parts.length ? out('PreToolUse', parts.join('\n\n---\n\n')) : none;
+      }
+      if (event === 'post-tool-use' || event === 'post-tool-use-failure') {
+        if (codex && (event !== 'post-tool-use' || !input.mcpStatus)) return none;
+        if (hasSecret(input.tool_response) || hasSecret(input.error)) return none;
+        const r = routeObserve(event, input, root, config, env);
+        if (r) record('route guidance');
+        return r ? out(event === 'post-tool-use' ? 'PostToolUse' : 'PostToolUseFailure', r.context) : none;
+      }
+      if (event === 'user-prompt-submit') {
+        if (hasSecret(input.prompt)) return none;
+        const rule = rulesForPrompt(input, root, config, env);
+        const recall = recallContext(input, env, root, config);
+        record(rule && 'standing rules', recall && 'recent-session recall');
+        const parts = [rule, recall].filter(Boolean);
+        return parts.length ? out('UserPromptSubmit', parts.join('\n\n')) : none;
+      }
+      if (event === 'stop') {
+        // Shows the person what the turn that just ended was given. Never reaches the model. Skips headless runs.
+        if (env.VAULT_SERVED === 'off' || String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk')) return none;
+        if (codex) {
+          const labels = turnDelivery(ledger, input.turn_id);
+          return labels?.length ? { stdout: JSON.stringify({ systemMessage: 'the-vault · ' + labels.join(' · ') }) + '\n', stderr: '' } : none;
+        }
+        const transcript = input.transcript_path && realFile(input.transcript_path, projectsDir(env));
+        if (!transcript) return none;
+        const ids = privateIds(env);
+        if (!ids || privateId(ids, 'claude', path.basename(input.transcript_path, '.jsonl'))) return none;
+        if (!repoAllowed('claude', kindOf(transcript.file).cwd, config)) return none;
+        const s = servedThisTurn(transcript.file, root, input.session_id || 'no-session', env);
+        return s ? { stdout: JSON.stringify({ systemMessage: formatServed(s) }) + '\n', stderr: '' } : none;
+      }
+      return { stdout: '', stderr: `the-vault: unknown hook event "${event}"\n` };
+    };
+    return codex ? withDeliveryLock(ledger, dispatch) : dispatch();
+  } catch {
+    return { ...none, stderr: 'the-vault: hook failed open\n' };
   }
 }
 
@@ -74,7 +113,7 @@ function out(hookEventName, additionalContext) {
   return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }) + '\n', stderr: '' };
 }
 
-function deny(text, lead = 'the-vault stopped this edit once so you read the rule first. Apply it, then repeat the edit.') {
+function deny(text, lead = 'the-vault: stopped this edit once so you read the rule first. Apply it, then repeat the edit.') {
   const reason = `${lead}\n\n${text}`;
   return {
     stdout:

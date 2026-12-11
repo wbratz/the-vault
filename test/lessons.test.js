@@ -29,11 +29,13 @@ function transcript(dir, id, turns, { entrypoint = 'cli', agentName = null, cwd 
   fs.writeFileSync(f, [...rows, ...extra].join('\n') + '\n');
   return f;
 }
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-tx-'));
+const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-tx-'));
+process.env.VAULT_PROJECTS_DIR = fixtureRoot;
+const tmp = () => fs.mkdtempSync(path.join(fixtureRoot, 'session-'));
 const privateEnv = (ids) => {
   const f = path.join(tmp(), 'private.txt');
   fs.writeFileSync(f, `# keep out\n${ids.join('\n')}\n`);
-  return { VAULT_PRIVATE_SESSIONS: f };
+  return { VAULT_PRIVATE_SESSIONS: f, VAULT_PROJECTS_DIR: fixtureRoot };
 };
 
 test('matchRedirect: corrections, challenges, preferences and should-haves match', () => {

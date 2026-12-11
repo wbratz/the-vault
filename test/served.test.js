@@ -7,12 +7,13 @@ import { makeVault, page } from './helpers.js';
 import { runHook } from '../src/hook.js';
 import { formatServed } from '../src/served.js';
 
-const stateEnv = () => ({ VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
+const projects = fs.mkdtempSync(path.join(os.tmpdir(), 'vserved-projects-'));
+const stateEnv = () => ({ VAULT_PROJECTS_DIR: projects, VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
 const user = (text, ts) => JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: text } });
 const tool = (name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
 
 function transcript(lines) {
-  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vtr-')), 's.jsonl');
+  const f = path.join(fs.mkdtempSync(path.join(projects, 'vtr-')), 's.jsonl');
   fs.writeFileSync(f, lines.join('\n') + '\n');
   return f;
 }

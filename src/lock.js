@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export const LOCK_FILE = 'cadence.lock';
 const STALE_MS = 6 * 3600 * 1000;
@@ -38,19 +39,18 @@ function alive(pid) {
  * @param {{waitSec?: number, pollSec?: number, now?: number | (() => number)}} [opts]
  * @returns {() => void} release
  */
-export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {}) {
-  const dir = path.join(root, '.the-vault');
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, LOCK_FILE);
+export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now, file: lockFile } = {}) {
+  const file = lockFile || path.join(root, '.the-vault', LOCK_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   const clock = () => (typeof now === 'function' ? now() : typeof now === 'number' ? now : Date.now());
   const deadline = Date.now() + waitSec * 1000;
   const mine = `pid=${process.pid} label=${label} since=${new Date(clock()).toISOString()}\n`;
 
   for (;;) {
+    const candidate = file + '.' + randomUUID();
     try {
-      const fd = fs.openSync(file, 'wx');
-      fs.writeSync(fd, mine);
-      fs.closeSync(fd);
+      fs.writeFileSync(candidate, mine, { flag: 'wx' });
+      fs.linkSync(candidate, file);
       return () => {
         try {
           if (fs.readFileSync(file, 'utf8') === mine) fs.unlinkSync(file);
@@ -60,6 +60,8 @@ export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {})
       };
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
+    } finally {
+      fs.rmSync(candidate, { force: true });
     }
     let text = '';
     let mtime = clock();

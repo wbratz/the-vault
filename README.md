@@ -155,3 +155,7 @@ v0.6: the whole loop is built and tested (219 tests). Not yet: Windows CI.
 ## License
 
 MIT
+
+## Codex support in v0.7.0-rc.1
+
+Codex CLI 0.174.0 and Claude Code can use the same Markdown vault. In the target project, run `the-vault install --host codex`, then review and trust the commands in Codex with `/hooks`. Use `--global` for user-wide installation and `--remove` with the same scope to remove it. Codex transcript capture requires a separate opt-in and repository allowlist. See [Agent hosts](docs/spec/hosts.md) for setup, privacy and compatibility. The [implementation report](docs/v007-implementation-report.md) records live verification and release readiness.

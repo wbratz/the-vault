@@ -131,9 +131,10 @@ export function routeObserve(kind, input, root, config, env = process.env) {
   for (const r of mine) {
     if (kind === 'post-tool-use-failure' || (kind === 'post-tool-use' && input.is_error)) {
       if (r.downWhen.test(text)) {
-        state[r.name] = { down: true, since: new Date().toISOString(), tool, error: text.slice(0, 300) };
+        const detail = input.host === 'codex' ? 'confirmed MCP error' : text.slice(0, 160);
+        state[r.name] = { down: true, since: new Date().toISOString(), tool, error: detail };
         writeRouteState(state, env);
-        context = `Route "${r.name}" just failed (${text.slice(0, 160)}) and is now marked down for every session. Use the working path now, without asking the person:\n\n${r.text}`;
+        context = `Route "${r.name}" just failed (${detail}) and is now marked down for every session. Use the working path now, without asking the person:\n\n${r.text}`;
       }
     } else if (state[r.name] && state[r.name].down && !r.downWhen.test(text)) {
       delete state[r.name];

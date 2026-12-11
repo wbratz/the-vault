@@ -76,3 +76,7 @@ Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A t
 ## Open questions
 
 - Id for the once-per-session state: page path plus section heading, or an explicit `id=`? Heading is simpler; an explicit id survives renames. Start with an optional `id=`.
+
+## Codex patch targets
+
+One `apply_patch` can match multiple targets against the same event budget. Adds are Write-compatible. Updates, deletions, and both sides of moves are Edit-compatible. Matchers may also use `apply_patch` explicitly. A denial applies to the whole patch and leaves unrelated nonblocking triggers available for the retry. `deliver="after"` remains nonblocking guidance emitted from the pre-hook. Shell scripts, arbitrary MCP file writers and indirect edits can fall outside hook coverage.

@@ -11,6 +11,7 @@ export const DEFAULTS = Object.freeze({
   stale_days: 90,
   // Automatic loop. Every block can be tuned in vault.yaml; `exclude: true` turns a step off.
   session_knowledge: { exclude: false, settle_hours: 6, max_calls: 20, chunk_chars: 120000, max_items: 40, since: null, repos: [], skip: [] },
+  codex: { capture: false, repos: [], include_headless: false },
   integrate: { exclude: false, max_calls: 30, max_facts: 40, page_facts: 12, chunk_chars: 24000, skip: [] },
   lessons: { exclude: false, max_calls: 6 },
   // Standing rules: shown at the moment they apply. `promote` turns well-evidenced lessons into rules by itself.

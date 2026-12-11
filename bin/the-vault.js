@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findRoot, loadConfig } from '../src/config.js';
 import { runHook } from '../src/hook.js';
+import { configureCodexHooks, inspectCodexHooks } from '../src/install-codex.js';
+import { activation } from '../src/hosts/index.js';
 import { search, formatResults } from '../src/search.js';
 import { lint, formatReport } from '../src/lint.js';
 import { installHooks, installGlobalHooks, removeGlobalHooks } from '../src/install.js';
@@ -58,9 +60,9 @@ const HELP = `the-vault <command>
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks|--local-hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
-  install [--global] [--bin "<command>"]          add the hooks: to the vault only, or --global to every project (~/.claude/settings.json)
-  install --remove                                take the hooks out of ~/.claude/settings.json
-  hook <session-start|pre-tool-use|user-prompt-submit|stop>            run a hook (reads the host's JSON on stdin)
+  install [--host claude|codex] [--global] [--bin "<command>"]          add the hooks: to the vault only, or --global to every project (~/.claude/settings.json)
+  install [--host claude|codex] --remove [--global]  remove installed hooks
+  hook <session-start|pre-tool-use|post-tool-use|user-prompt-submit|stop> [--host claude|codex]            run a hook (reads the host's JSON on stdin)
 
 Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
 VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hook. VAULT_SERVED=off turns off the per-turn "served" line.
@@ -69,6 +71,29 @@ VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hoo
 function readStdin() {
   try {
     return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+// Some hosts leave the hook pipe open after writing the JSON. A complete object is sufficient.
+async function readHookStdin() {
+  const max = 8 * 1024 * 1024;
+  let text = '';
+  try {
+    process.stdin.setEncoding('utf8');
+    for await (const part of process.stdin) {
+      text += part;
+      if (text.length > max) return '';
+      if (!text.trimEnd().endsWith('}')) continue;
+      try {
+        JSON.parse(text);
+        return text;
+      } catch {
+        // A chunk can end at an inner closing brace. Keep reading the outer object.
+      }
+    }
+    return text;
   } catch {
     return '';
   }
@@ -106,7 +131,8 @@ const [cmd, ...args] = process.argv.slice(2);
 
 switch (cmd) {
   case 'hook': {
-    const { stdout, stderr } = runHook(args[0] || '', readStdin());
+    const host = option(args, '--host') || 'claude';
+    const { stdout, stderr } = runHook(args[0] || '', await readHookStdin(), process.env, host);
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);
     process.exit(0); // fail open: a hook never blocks the agent
@@ -131,9 +157,12 @@ switch (cmd) {
     const json = !!flag(args, '--json');
     const k = option(args, '-k');
     const days = option(args, '--days');
-    const scope = option(args, '--scope') === 'repo' ? 'repo' : 'all';
-    const exclude = process.env.CLAUDE_CODE_SESSION_ID || undefined;
-    const rows = recent({ k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude });
+    const scope = option(args, '--scope') === 'repo' || process.env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all';
+    const root = findRoot(process.cwd());
+    const config = root ? loadConfig(root) : undefined;
+    const excludeHost = process.env.CODEX_THREAD_ID ? 'codex' : 'claude';
+    const exclude = process.env.CODEX_THREAD_ID || process.env.CLAUDE_CODE_SESSION_ID;
+    const rows = recent({ root, config, k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude, excludeHost });
     process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : render(rows, { days: days ? Number(days) : 3 }) + '\n');
     break;
   }
@@ -177,7 +206,7 @@ switch (cmd) {
   }
   case 'doctor': {
     const { root, config } = need();
-    const f = doctor(root, config);
+    const f = doctor(root, config, { project: process.cwd() });
     process.stdout.write(formatDoctor(f));
     process.exit(f.some((x) => x.level === 'fail') ? 1 : 0);
     break;
@@ -332,7 +361,7 @@ switch (cmd) {
       break;
     }
     if (mine) {
-      const r = mineLessons(root, config, { files: recentTranscripts(config) });
+      const r = mineLessons(root, config, { files: recentTranscripts(root, config) });
       process.stdout.write(`sessions=${r.sessions} signals=${r.signals} added=${r.added}\n`);
     }
     if (drain) {
@@ -406,7 +435,39 @@ switch (cmd) {
     break;
   }
   case 'install': {
-    if (flag(args, '--remove')) {
+    const host = option(args, '--host') || 'claude';
+    const remove = !!flag(args, '--remove');
+    if (host !== 'claude' && host !== 'codex') {
+      process.stderr.write('Unknown host\n');
+      process.exitCode = 2;
+      break;
+    }
+    if (host === 'codex') {
+      const global = !!flag(args, '--global');
+      const self = fileURLToPath(import.meta.url);
+      const bin = option(args, '--bin');
+      try {
+        if (!remove && !bin && self.includes(path.sep + '_npx' + path.sep)) throw new Error('Install a persistent copy of the-vault before wiring hooks.');
+        const project = process.cwd();
+        const vault = remove ? null : need();
+        const r = configureCodexHooks(project, bin || vaultCommand(self), { global, remove });
+        if (vault) {
+          recordRoot(vault.root);
+          if (!vault.config.session_knowledge.exclude) activation(vault.root, vault.config);
+        }
+        process.stdout.write((remove ? (r.changed ? 'Codex hooks removed from ' : 'No Codex hooks at ') : 'Codex hooks configured in ') + r.file + '\n');
+        if (!remove) {
+          const d = inspectCodexHooks(project);
+          if (d.duplicate.length || d.inline || d.plugins) process.stderr.write('Possible duplicate Codex wiring. Check global, project, inline and active plugin hooks in /hooks.\n');
+          process.stdout.write('Open /hooks in the target Codex project and review and trust the configured hooks.\n');
+        }
+      } catch (e) {
+        process.stderr.write(e.message + '\n');
+        process.exitCode = 2;
+      }
+      break;
+    }
+    if (remove) {
       const r = removeGlobalHooks(os.homedir());
       process.stdout.write(r.removed ? `hooks removed from ${r.file}\n` : `no the-vault hooks in ${r.file}\n`);
       break;

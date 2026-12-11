@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { walk, rel } from './config.js';
+import { withDeliveryLock, writeAtomic } from './delivery.js';
 
 const TRIGGER_RE = /<!--\s*vault:trigger\s+([\s\S]*?)-->/g;
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*$/;
@@ -141,16 +142,9 @@ function readState(sessionId, env) {
   }
 }
 
-/** @returns {string[]} trigger ids already delivered this session */
-function readFired(sessionId, env) {
-  return readState(sessionId, env).fired;
-}
-
-function writeFired(sessionId, chosen, env) {
-  const st = readState(sessionId, env);
+function writeFired(sessionId, st, chosen, env) {
   const ts = new Date().toISOString();
-  fs.mkdirSync(stateDir(env), { recursive: true });
-  fs.writeFileSync(
+  writeAtomic(
     stateFile(sessionId, env),
     JSON.stringify({ fired: [...st.fired, ...chosen.map((t) => t.id)], log: [...st.log, ...chosen.map((t) => ({ id: t.id, page: t.page, ts }))] })
   );
@@ -168,26 +162,33 @@ function writeFired(sessionId, chosen, env) {
 export function evaluateTriggers(input, root, config, env = process.env) {
   if (!input.tool_name) return null;
   const sessionId = input.session_id || 'no-session';
-  const cwd = input.cwd || root;
+  const cwd = input.toolCwd || input.cwd || root;
   const isBash = input.tool_name === 'Bash';
-  const filePath = input.tool_input && (input.tool_input.file_path || input.tool_input.path);
-  const cmd = isBash ? stripQuoted(input.tool_input && input.tool_input.command) : '';
-  if (isBash ? !cmd.trim() : !filePath) return null;
-  const abs = filePath ? path.resolve(cwd, String(filePath)) : '';
-  const relPath = filePath ? path.relative(cwd, abs).split(path.sep).join('/') : '';
+  const cmd = isBash ? stripQuoted(input.tool_input?.command) : '';
+  const filePath = input.tool_input?.file_path || input.tool_input?.path;
+  const targets = (input.fileTargets ?? (filePath ? [{ path: filePath, tool: input.tool_name }] : [])).map((t) => {
+    const abs = path.resolve(cwd, String(t.path));
+    return { tool: t.tool, abs: abs.split(path.sep).join('/'), rel: path.relative(cwd, abs).split(path.sep).join('/') };
+  });
+  if (isBash ? !cmd.trim() : !targets.length) return null;
   const { triggers } = loadTriggers(root, config);
-  const fired = readFired(sessionId, env);
   const hits = triggers.filter((t) => {
-    if (fired.includes(t.id) || !t.tools.test(input.tool_name)) return false;
-    if (t.command && !t.path) return isBash && t.command.test(cmd);
-    if (t.command && isBash && t.command.test(cmd)) return true;
-    return !!filePath && !!t.path && (t.path.test(relPath) || t.path.test(abs.split(path.sep).join('/')));
+    const native = t.tools.test(input.tool_name);
+    if (t.command && isBash && native && t.command.test(cmd)) return true;
+    return !!t.path && targets.some((f) => (native || t.tools.test(f.tool)) && (t.path.test(f.rel) || t.path.test(f.abs)));
   });
   if (!hits.length) return null;
-  const max = Number(config.triggers.max_per_event) || 3;
-  const before = hits.filter((t) => t.deliver === 'before');
-  const chosen = (before.length ? before : hits).slice(0, max);
-  writeFired(sessionId, chosen, env);
-  const text = chosen.map((t) => `From ${t.page}:\n${t.text}`).join('\n\n---\n\n');
-  return before.length ? { deny: text, context: null } : { deny: null, context: text };
+  return withDeliveryLock(stateFile(sessionId, env), () => {
+    const st = readState(sessionId, env);
+    const seen = new Set(st.fired);
+    const fresh = hits.filter((t) => !seen.has(t.id) && seen.add(t.id));
+    if (!fresh.length) return null;
+    const max = Math.max(1, Number(config.triggers.max_per_event) || 3);
+    const before = fresh.filter((t) => t.deliver === 'before');
+    const chosen = (before.length ? before : fresh).slice(0, max);
+    writeFired(sessionId, st, chosen, env);
+    const text = chosen.map((t) => 'From ' + t.page + ':\n' + t.text).join('\n\n---\n\n');
+    const pages = [...new Set(chosen.map((t) => t.page))];
+    return before.length ? { deny: text, context: null, pages } : { deny: null, context: text, pages };
+  });
 }
