@@ -10,7 +10,7 @@
 
 ```json
 {"rules": [{"id": "run-the-tests-before-pushing", "text": "Run the tests before pushing.",
-  "when": {"command": "git push|gh pr create"}, "evidence": ["session 1a2b3c4d, turn 12: \"run them first\""],
+  "when": {"prompt": "push|pull request|ship it"}, "evidence": ["session 1a2b3c4d, turn 12: \"run them first\""],
   "source": "lessons (2 sessions)", "added": "2026-12-09"}]}
 ```
 
@@ -20,9 +20,11 @@
 |---|---|
 | `{"session": true}` | with the first message of a session, and again after a compaction |
 | `{"prompt": "<regex>"}` | when your message matches (pasted blocks are ignored) |
-| `{"command": "<regex>"}` | before a Bash command that matches (quoted text and heredocs ignored) |
+| `{"command": "<regex>"}` | with the result of a Bash command that matches, after it ran (quoted text and heredocs ignored) |
 
-Each rule shows once per session, at most `rules.max_per_event` (6) per event; the rest wait for the next match. A prompt the session already had word for word matches nothing (a `/loop` tick re-sends its prompt). Every showing is appended to `<state>/rule-fires.jsonl`.
+A command rule cannot stop the command. A rule that must be read before a command belongs in a `session` or `prompt` rule, or in a `deliver="before"` command trigger on a page ([file triggers](file-triggers.md)).
+
+Each rule shows once per session, and once more after each compaction, at most `rules.max_per_event` (6) per event. A prompt or command rule past the cap waits for its next match. Session rules match only the first message and the first after a compaction, so a session rule past the cap does not show on the next message: it can show only after a compaction, if it then falls within the cap. A long prompt (40 characters or more) the session already had word for word matches nothing (a `/loop` tick re-sends its prompt). Every showing is appended to `<state>/rule-fires.jsonl`.
 
 ## Where rules come from: promotion, no one calling it
 

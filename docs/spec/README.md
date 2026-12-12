@@ -5,7 +5,7 @@ What the-vault does, one page per mechanism. Written before the code; where the 
 ## The loop
 
 ```
-source -> raw/ (never edited) -> wiki page with citations -> agent gets it at the moment it applies -> lint catches drift
+source -> raw/ (never edited) -> wiki page with citations -> agent gets it at the moment it applies -> lint catches broken links and stale pages
 ```
 
 An agent's context is small and forgets between sessions. The-vault keeps knowledge outside the context, in Markdown on disk, and puts a piece back only when a decision needs it.
@@ -15,7 +15,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | Page | What it does | Failure it prevents |
 |---|---|---|
 | [router.md](router.md) | A small block at session start that points at where knowledge lives | A large always-loaded context; an agent saying "not documented" without looking |
-| [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited | The rule exists but is never read, or is read only at the start of the task |
+| [file-triggers.md](file-triggers.md) | Injects a rule when a matching file is edited or a matching command runs | The rule exists but is never read, or is read only at the start of the task |
 | [provenance.md](provenance.md) | Raw sources are append-only; every claim cites one | Confident wrong pages nobody can trace |
 | [search.md](search.md) | `the-vault search` over the Markdown, no database | An agent grepping blindly, or giving up on a miss |
 | [init.md](init.md) | `the-vault init` creates a working vault in one command | A blank folder as the first experience |
@@ -26,11 +26,11 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [inbox.md](inbox.md) | `the-vault stage` takes what you tell a session; routing moves it to `raw/`; search finds it at once | A note that dies in one session |
 | [lessons.md](lessons.md) | Turns your corrections into rule proposals | Being told the same thing twice |
 | [tick.md](tick.md) | One run does all of the above, under one lock, with a catch-up at session start | A memory that needs someone to run commands |
-| [served.md](served.md) | A one-line note after every turn of what the-vault gave it: rule, searches, pages, notes stored | A memory you cannot see working |
+| [served.md](served.md) | A one-line note, shown to you, after a turn that fired a trigger, ran `the-vault search`, read a vault page or stored a note | A memory you cannot see working |
 | [cohesion.md](cohesion.md) | Pages checked against each other: auto See-also links, quote-verified contradictions | A page that is quietly wrong, or knowledge nobody can reach |
 | [ontology.md](ontology.md) | Vocabulary, alternate names, hierarchy, a per-project index, tagging by the tick | A rule filed under the wrong name never reaching the session that needs it |
 | [rules.md](rules.md) | Standing rules shown at the moment they apply, promoted from your corrections by the tick | Telling the agent the same thing twice |
-| [routes.md](routes.md) | A failing tool is marked down; calls are denied and the way around is shown | A session blocked on a tool a CLI could replace |
+| [routes.md](routes.md) | A connected (MCP) tool that fails in a known way is marked down until reset; the way around is shown and later calls are denied | A session blocked on a tool a CLI could replace |
 | [schedule.md](schedule.md) | Installs the daily run: launchd, systemd or cron | A loop that stops when you forget |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
@@ -47,7 +47,7 @@ The host contract (what Claude Code gives a hook, and its limits) is in [hooks-c
 
 ## Not yet
 
-Drift detection of pages against newer sources, synonym labels, standing rules matched to moments, Bash-write triggers, tool routes, other agents' hook formats.
+Drift detection of pages against newer sources, Bash-write triggers, other agents' hook formats.
 
 ## Layout of a vault
 
@@ -57,6 +57,12 @@ my-vault/
   index.md          # what exists
   hot.md            # what is active now (short)
   log.md            # append-only record of changes
+  proposed.md       # changes for a person to settle
+  applied.md        # additions the agent already made to pages
+  inbox/            # notes staged for routing
   raw/              # sources, append-only
   wiki/             # curated pages, each with frontmatter
+  lessons/          # corrections queued for judging
+  rules/            # standing rules: rules.json, and applied.md listing the promoted ones
+  vocabulary/       # optional: terms, alternate names, hierarchy
 ```

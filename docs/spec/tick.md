@@ -19,7 +19,7 @@
 | `hot` | rewrite the managed "Recent" block in `hot.md`: what was just learned, staged and queued |
 | `git` | commit the knowledge files; push if `git.push` |
 
-`git` commits exactly the knowledge files (`raw`, `wiki`, `inbox`, `lessons`, the control files, `.gitignore`) by pathspec; anything else you had staged stays staged.
+`git` commits exactly the knowledge files (`raw`, `wiki`, `inbox`, `lessons`, `rules`, `vocabulary`, the control files, `.gitignore`) by pathspec; anything else you had staged stays staged.
 
 A step that fails is recorded and the run goes on. The result is stamped in `.the-vault/state.json` and appended to `log.md`. A second run while one is going exits quietly (`lock`). `--dry-run` reads and reports, writes nothing; `--no-git` skips the commit.
 
@@ -32,7 +32,7 @@ If the last run failed, the next session start says so in one line. `VAULT_AUTO=
 
 ## Finding the vault
 
-`VAULT_ROOT`, else the nearest `vault.yaml` above the working folder, else the pointer `~/.config/the-vault/root` (`THE_VAULT_HOME` moves it), which `init` writes when none exists. That is how a session in any project reaches the vault.
+`VAULT_ROOT`, else the nearest `vault.yaml` above the working folder, else the pointer `~/.config/the-vault/root` (`THE_VAULT_HOME` moves it). `init` writes it when none exists. `install --global` and `schedule --install` set it, and so does `init` when it installs the hooks for every project or the daily run. That is how a session in any project reaches the vault.
 
 ## Configuration
 
