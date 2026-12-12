@@ -38,7 +38,7 @@ For each lesson:
 - kind: when the rule should be shown.
   - "session": it applies to all work (a working-style rule); shown with the first message of a session.
   - "prompt": it applies when the person's message is about something specific; pattern = a case-insensitive JavaScript regex of the words such a message would contain (for example "pull request|open the pr|ship it").
-  - "command": it applies right before a shell command; pattern = a case-insensitive JavaScript regex of the command (for example "git push|gh pr create").
+  - "command": it applies to a shell command and is shown with that command's result, after it ran; pattern = a case-insensitive JavaScript regex of the command (for example "git push|gh pr create"). A rule that must be read before a command runs needs "session" or "prompt".
   - "none": it is too vague or too specific to show at a moment. Leave pattern null.
 The pattern must be narrow: it must not match ordinary messages such as "fix the bug in the parser" or ordinary commands such as "npm test" unless the rule is about exactly that.
 

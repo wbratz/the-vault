@@ -20,7 +20,7 @@ the-vault recent [-k 5] [--days 3] [--scope repo] [--json]
 
 ## The hook
 
-`the-vault hook user-prompt-submit` runs on every prompt and costs nothing unless the prompt matches one of six narrow patterns ("what did we just talk about", "where did we leave off", "remind me what we were working on", "recap our last session", ...). It matches the prompt without its pasted blocks, first 600 characters, and never a message that starts with a tag. On a match it adds the session list, with an instruction to lead with the newest and to search the vault rather than answer from an unrelated session if you named a topic. Output is far under the 10,000-character cap.
+`the-vault hook user-prompt-submit` runs on every prompt; the same hook shows standing rules ([rules](rules.md)). Recall costs nothing unless the prompt matches one of six narrow patterns ("what did we just talk about", "where did we leave off", "remind me what we were working on", "recap our last session", ...). It matches the prompt without its pasted blocks, first 600 characters, and never a message that starts with a tag. On a match it adds the session list, with an instruction to lead with the newest and to search the vault rather than answer from an unrelated session if you named a topic. Output is far under the 10,000-character cap.
 
 Narrow on purpose: a broad pattern would put the list in front of the model on ordinary prompts.
 
@@ -30,7 +30,7 @@ This reads your other sessions' prompts and last replies into the current one, a
 
 - **`private-sessions.txt`**: list a session id (one per line, `#` comments) in `~/.claude/private-sessions.txt`, or the file named by `VAULT_PRIVATE_SESSIONS`, and it is never shown. List it before asking from another session; a summary shown earlier is already copied into the asker's transcript.
 - **`VAULT_RECALL_SCOPE=repo`** limits the hook to sessions from the current directory.
-- **`VAULT_RECALL=off`** turns the hook off. `VAULT_OFF=1` turns every hook off.
+- **`VAULT_RECALL=off`** turns recall off. The same hook still shows standing rules (`VAULT_RULES=off` stops those). `VAULT_OFF=1` turns every hook off.
 
 ## Not in this page
 
