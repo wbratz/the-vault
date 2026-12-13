@@ -2,7 +2,7 @@
 
 # the-vault
 
-### Your coding agent's memory. It learns from every session on its own, and hands back the right rule at the moment it matters.
+### A memory for AI agents. It learns from every session on its own, and hands back the right rule at the moment it matters.
 
 [![ci](https://github.com/wbratz/the-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/wbratz/the-vault/actions/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-20%2B-3c873a)
@@ -63,7 +63,7 @@ Say "remember that staging uses port 5433" in any session and it is filed. Ask f
 
 ## Try it
 
-Node 20 or newer, no dependencies.
+For now it works only with Claude Code. Node 20 or newer, no dependencies.
 
 ```bash
 npm i -g the-vault
