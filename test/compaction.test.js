@@ -195,6 +195,19 @@ test('the real order: SessionStart(compact) runs before the summary is on disk, 
   assert.match(log, /summary not on disk yet/);
 });
 
+test('claude: SessionStart(compact) leaves a restore queued by an earlier compaction for the next event', () => {
+  const root = vault();
+  const { file, env } = transcript(before());
+  const e = { ...env, VAULT_ROOT: root };
+  const hook = { session_id: SID, transcript_path: file, cwd: '/work/shop' };
+  runHook('pre-compact', JSON.stringify(hook), e);
+  runHook('post-compact', JSON.stringify({ ...hook, compact_summary: 'Short.' }), e);
+  fs.appendFileSync(file, [R.boundary(), R.summary('Short.')].map((r) => JSON.stringify({ ...base('/work/shop'), ...r })).join('\n') + '\n');
+  runHook('pre-compact', JSON.stringify(hook), e);
+  const ss = runHook('session-start', JSON.stringify({ ...hook, source: 'compact' }), e);
+  assert.doesNotMatch(JSON.parse(ss.stdout).hookSpecificOutput.additionalContext, /left out/);
+});
+
 test('session-start on resume rebuilds the ledger when none was saved; nothing when the summary kept everything', () => {
   const root = vault();
   const { file, env } = compacted('Short summary.');

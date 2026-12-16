@@ -94,7 +94,7 @@ the-vault install --host codex
 
 Open `/hooks` in Codex to review and trust the commands. Add `--global` for all projects. To uninstall, run `the-vault install --host codex --remove` with the same scope.
 
-Hook installation leaves Codex transcript capture off by default. To share new sessions with recall and learning, follow [Agent hosts](docs/spec/hosts.md) to enable capture, list allowed projects and record the activation time.
+Hook installation leaves Codex transcript capture off by default. To share new sessions with recall and learning, and to turn on [compaction protection](docs/spec/compaction.md#codex), follow [Agent hosts](docs/spec/hosts.md) to enable capture, list allowed projects and record the activation time.
 
 ### Demo
 
@@ -156,7 +156,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 
 ## Honest limits
 
-- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Claude Code also uses PostToolUseFailure, PreCompact and PostCompact. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
+- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, PreCompact and PostCompact. Claude Code also uses PostToolUseFailure. On Codex, compaction protection needs capture opted in and cannot instruct the summarizer; it still puts back what the summary dropped. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
 - **CI runs on macOS and Linux** with Node 20, 22 and 24, and Windows with Node 22.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.

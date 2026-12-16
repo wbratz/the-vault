@@ -6,6 +6,7 @@ import { loadVocabulary } from './vocabulary.js';
 import { stateDir, stripQuoted } from './triggers.js';
 import { writeAtomic } from './delivery.js';
 import { INJECTED, MAX_FILE_BYTES } from './hosts/claude.js';
+import { turnOf } from './hosts/codex.js';
 import { hasSecret } from './privacy.js';
 
 /**
@@ -21,6 +22,7 @@ import { hasSecret } from './privacy.js';
 export const off = (config, env) => env.VAULT_COMPACTION === 'off' || !!(config.compaction && config.compaction.exclude);
 
 const BOUNDARY = '"subtype":"compact_boundary"';
+const CODEX_BOUNDARY = '"type":"compacted"';
 const REMINDER_RE = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const SCAN_LINE = 4000; // characters of one line scanned for names: minified blobs are not prose
 const RESULT_CHARS = 512 * 1024; // characters of one tool result scanned for the ledger
@@ -58,25 +60,29 @@ const normWords = (s) => tokens(s).map((w) => w.toLowerCase()).join(' ');
 // ----------------------------------------------------------------------------- transcript
 
 /**
- * A transcript's lines and the 1-based line numbers of its compaction boundaries. Only a real `system` record counts:
- * a tool result that quotes one is escaped inside a string and does not match.
- * @param {string} file @returns {{file: string, lines: string[], boundaries: number[]} | null}
+ * A transcript's lines and the 1-based line numbers of its compaction boundaries. Claude Code marks a compaction with
+ * a `system` record (`compact_boundary`) followed by the summary; a Codex rollout with one `compacted` record whose
+ * `payload.message` is the summary. Only a real record counts: a tool result that quotes one is escaped inside a
+ * string and does not match.
+ * @param {string} file @returns {{file: string, format: 'claude'|'codex', lines: string[], boundaries: number[]} | null}
  */
 export function loadTranscript(file) {
   const size = fs.statSync(file).size;
   if (size > MAX_FILE_BYTES) return null;
   const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const format = /^\{[^\n]{0,80}"type":"session_meta"/.test(lines[0] || '') ? 'codex' : 'claude';
+  const marker = format === 'codex' ? CODEX_BOUNDARY : BOUNDARY;
   const boundaries = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].includes(BOUNDARY)) continue;
+    if (!lines[i].includes(marker)) continue;
     try {
       const o = JSON.parse(lines[i]);
-      if (o && o.type === 'system' && o.subtype === 'compact_boundary' && !o.isSidechain) boundaries.push(i + 1);
+      if (format === 'codex' ? o && o.type === 'compacted' : o && o.type === 'system' && o.subtype === 'compact_boundary' && !o.isSidechain) boundaries.push(i + 1);
     } catch {
       /* a cut line */
     }
   }
-  return { file, lines, boundaries };
+  return { file, format, lines, boundaries };
 }
 
 /** True when the file holds at least one compaction boundary. Reads the file once, parses only candidate lines. */
@@ -120,6 +126,7 @@ function typedText(o) {
  * @returns {{evidence: Evidence[], uses: Map<string, Use>, written: {line: number, text: string}[], summaries: {line: number, text: string}[]}}
  */
 export function parseRange(t, from = 0, to = t.lines.length) {
+  if (t.format === 'codex') return parseCodexRange(t, from, to);
   const evidence = [];
   const uses = new Map();
   const written = [];
@@ -168,6 +175,107 @@ export function parseRange(t, from = 0, to = t.lines.length) {
     }
     const typed = typedText(o);
     if (typed) evidence.push({ line: n, kind: 'user', tool: '', input: {}, text: typed });
+  }
+  return { evidence, uses, written, summaries };
+}
+
+// `exec` is code mode (JavaScript that calls tools), not a shell.
+const SHELL_TOOLS = new Set(['shell', 'shell_command', 'exec_command', 'local_shell', 'Bash', 'unified_exec']);
+
+/** A shell command as one string: `["bash", "-lc", "<script>"]` is its script. */
+export function shellText(c) {
+  if (!Array.isArray(c)) return String(c ?? '');
+  const i = c.findIndex((x) => x === '-lc' || x === '-c');
+  return i >= 0 && i + 1 < c.length ? String(c[i + 1]) : c.join(' ');
+}
+
+/** A Codex tool call as a name and input, shell calls normalized to Bash with a command string. */
+function codexUse(p) {
+  let input = p.type === 'function_call' ? p.arguments : p.input;
+  if (typeof input === 'string') {
+    try {
+      const j = JSON.parse(input);
+      if (j && typeof j === 'object') input = j;
+    } catch {
+      /* a raw script or patch */
+    }
+  }
+  // An MCP call names its server in `namespace` ("mcp__<server>") and the tool in `name`.
+  const name = typeof p.namespace === 'string' && p.namespace ? `${p.namespace}__${String(p.name || '').replace(/^_+/, '')}` : String(p.name || '');
+  if (SHELL_TOOLS.has(name)) {
+    const c = typeof input === 'string' ? input : input && (input.cmd ?? input.command ?? input.script);
+    return { name: 'Bash', input: { command: shellText(c) } };
+  }
+  return { name, input: input && typeof input === 'object' ? input : { input } };
+}
+
+function codexOutput(o) {
+  if (typeof o === 'string') {
+    try {
+      const j = JSON.parse(o);
+      if (j && typeof j.output === 'string') return j.output;
+    } catch {
+      /* plain output */
+    }
+    return o;
+  }
+  if (Array.isArray(o)) return o.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n');
+  if (o && typeof o === 'object') return typeof o.output === 'string' ? o.output : typeof o.content === 'string' ? o.content : codexOutput(o.content);
+  return '';
+}
+
+/** parseRange for a Codex rollout: tool outputs and the user's messages are evidence; a `compacted` record is a summary. */
+function parseCodexRange(t, from, to) {
+  const evidence = [];
+  const uses = new Map();
+  const written = [];
+  const summaries = [];
+  for (let i = Math.max(0, from); i < Math.min(to, t.lines.length); i++) {
+    const l = t.lines[i];
+    if (!l) continue;
+    let o;
+    try {
+      o = JSON.parse(l);
+    } catch {
+      continue;
+    }
+    if (!o || typeof o !== 'object') continue;
+    const n = i + 1;
+    const p = o.payload;
+    if (o.type === 'compacted') {
+      // Codex writes the summary text into `message`, or (remote compaction) leaves it empty and keeps the summary
+      // encrypted in `replacement_history`. Then only the plain messages it kept can be compared.
+      const message = p && typeof p.message === 'string' ? p.message : '';
+      const history = (p && Array.isArray(p.replacement_history) && p.replacement_history) || [];
+      if (message.trim()) summaries.push({ line: n, text: message });
+      else if (history.length) {
+        const kept = history.map((h) => h && (h.payload || h)).filter((h) => h && h.type === 'message' && h.role !== 'developer').map((h) => flatten(h.content).join('\n'));
+        summaries.push({ line: n, text: kept.join('\n'), encrypted: history.some((h) => h && (h.payload || h).type === 'compaction') });
+      }
+      continue;
+    }
+    if (o.type === 'response_item' && p) {
+      if (p.type === 'function_call' || p.type === 'custom_tool_call') {
+        const u = codexUse(p);
+        uses.set(p.call_id, { line: n, ...u });
+        written.push({ line: n, text: flatten(u.input).join('\n') });
+      } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+        const use = uses.get(p.call_id) || { name: '', input: {} };
+        const text = codexOutput(p.output);
+        if (text.trim()) evidence.push({ line: n, kind: 'tool', tool: use.name, input: use.input, text });
+      } else {
+        const turn = turnOf(o);
+        if (turn && turn.role === 'assistant') written.push({ line: n, text: turn.text });
+      }
+      continue;
+    }
+    const turn = turnOf(o);
+    if (!turn) continue;
+    if (turn.role === 'user') {
+      // One prompt can be recorded twice (event_msg.user_message and item_completed.UserMessage).
+      const last = evidence[evidence.length - 1];
+      if (!(last && last.kind === 'user' && last.text === turn.text)) evidence.push({ line: n, kind: 'user', tool: '', input: {}, text: turn.text });
+    } else written.push({ line: n, text: turn.text });
   }
   return { evidence, uses, written, summaries };
 }
@@ -515,7 +623,7 @@ export function preCompact(input, file, root, config, env) {
     /* no state dir: the summarizer still gets the instructions */
   }
   logEvent(env, { event: 'pre-compact', session: sid, trigger: input.trigger || '', entries: ledger.entries.length, terms: ledger.entries.filter((e) => e.kind === 'term').length });
-  return renderLedger(ledger, { config, transcript: file, sessionId: sid });
+  return renderLedger(ledger, { config, transcript: file, sessionId: input.nativeSessionId || sid });
 }
 
 /** True when the summary names the entry, by any of its names, ignoring case and separators. */
@@ -555,10 +663,13 @@ function ledgerForLast(t, sid, root, config, env, cwd) {
   return { version: 1, transcript: t.file, segmentStart: prev, segmentEnd: last - 1, entries: built.entries, rebuilt: true };
 }
 
-function restoreText(lost, file, sid, config) {
+function restoreText(lost, file, sid, config, encrypted = false) {
   const max = Number(config.compaction && config.compaction.restore_max) || 25;
   const chars = Number(config.compaction && config.compaction.restore_chars) || 4000;
-  const head = `the-vault: the compaction summary left out these names, which this session read before it (transcript ${file}). Use them as written. Before relying on one, reopen the transcript at its line or run \`the-vault recall --session ${sid} "<name>"\`.`;
+  const what = encrypted
+    ? 'Codex keeps its compaction summary encrypted, so whether it kept these names cannot be checked; they are not in the messages it kept in plain text, and this session read them before the compaction'
+    : 'the compaction summary left out these names, which this session read before it';
+  const head = `the-vault: ${what} (transcript ${file}). Use them as written. Before relying on one, reopen the transcript at its line or run \`the-vault recall --session ${sid} "<name>"\`.`;
   const rows = lost.slice(0, max).map((e) => (e.quote ? `- ${e.name}: "${e.quote}" (${e.source}, line ${e.line})` : `- ${e.name} (${e.kind === 'file' ? 'read' : e.source}, line ${e.line})`));
   return [head, ...cap(rows, chars - head.length)].join('\n');
 }
@@ -579,8 +690,11 @@ export function restore(input, file, root, config, env) {
   const last = t.boundaries.length ? t.boundaries[t.boundaries.length - 1] : 0;
   const saved = readLedger(sid, env);
   if (input.source === 'compact' && !(ledgerMatches(saved, t) && last >= saved.segmentEnd)) {
-    logEvent(env, { event: 'session-start', session: sid, source: input.source, note: 'summary not on disk yet; PostCompact queues the restore' });
-    return null;
+    // Codex runs PostCompact (which queues the restore) before this; Claude Code runs it after, so on Claude anything
+    // queued now is from an earlier compaction and is left for the next prompt or tool call.
+    const queued = t.format === 'codex' ? takePending(sid, env) : null;
+    logEvent(env, { event: 'session-start', session: sid, source: input.source, note: queued ? 'delivered the restore PostCompact queued' : 'summary not on disk yet; PostCompact queues the restore' });
+    return queued;
   }
   if (!last) return null;
   const summary = parseRange(t, last - 1, Math.min(t.lines.length, last + 40)).summaries[0];
@@ -592,7 +706,7 @@ export function restore(input, file, root, config, env) {
   const lost = dropped(ledger, summary.text);
   logEvent(env, { event: 'session-start', session: sid, source: input.source, entries: ledger.entries.length, dropped: lost.length, rebuilt: !!ledger.rebuilt, dropped_names: lost.slice(0, 25).map((e) => e.name) });
   takePending(sid, env); // shown here, so not again on the next event
-  return lost.length ? restoreText(lost, file, sid, config) : null;
+  return lost.length ? restoreText(lost, file, input.nativeSessionId || sid, config, !!summary.encrypted) : null;
 }
 
 const pendingFile = (sid, env) => path.join(stateDir(env), `${safe(sid)}.restore.json`);
@@ -605,14 +719,22 @@ export function postCompact(input, file, config, env) {
   const sid = input.session_id || path.basename(file, '.jsonl');
   const ledger = readLedger(sid, env);
   const t = ledger && loadTranscript(file);
-  if (!ledger || !t || !ledgerMatches(ledger, t) || typeof input.compact_summary !== 'string') {
-    logEvent(env, { event: 'post-compact', session: sid, trigger: input.trigger || '', note: !ledger ? 'no ledger' : typeof input.compact_summary !== 'string' ? 'no compact_summary' : 'the saved ledger is from an earlier compaction' });
+  // Claude Code passes the summary as `compact_summary`; Codex does not, but has written its `compacted` record by now.
+  let summary = typeof input.compact_summary === 'string' ? input.compact_summary : null;
+  let encrypted = false;
+  if (summary === null && t && ledger) {
+    const b = t.boundaries.filter((x) => x >= ledger.segmentEnd);
+    const s = b.length ? parseRange(t, b[0] - 1, Math.min(t.lines.length, b[0] + 40)).summaries[0] : null;
+    if (s) ({ text: summary, encrypted = false } = s);
+  }
+  if (!ledger || !t || !ledgerMatches(ledger, t) || summary === null) {
+    logEvent(env, { event: 'post-compact', session: sid, trigger: input.trigger || '', note: !ledger ? 'no ledger' : summary === null ? 'no summary' : 'the saved ledger is from an earlier compaction' });
     fs.rmSync(pendingFile(sid, env), { force: true });
     return;
   }
-  const lost = dropped(ledger, input.compact_summary);
-  logEvent(env, { event: 'post-compact', session: sid, trigger: input.trigger || '', entries: ledger.entries.length, kept: ledger.entries.length - lost.length, dropped: lost.length, dropped_names: lost.slice(0, 25).map((e) => e.name) });
-  if (lost.length) writeAtomic(pendingFile(sid, env), JSON.stringify({ created: Date.now(), text: restoreText(lost, file, sid, config) }));
+  const lost = dropped(ledger, summary);
+  logEvent(env, { event: 'post-compact', session: sid, trigger: input.trigger || '', encrypted, entries: ledger.entries.length, kept: ledger.entries.length - lost.length, dropped: lost.length, dropped_names: lost.slice(0, 25).map((e) => e.name) });
+  if (lost.length) writeAtomic(pendingFile(sid, env), JSON.stringify({ created: Date.now(), text: restoreText(lost, file, input.nativeSessionId || sid, config, encrypted) }));
   else fs.rmSync(pendingFile(sid, env), { force: true });
 }
 

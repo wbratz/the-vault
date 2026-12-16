@@ -537,7 +537,7 @@ test('A43–A47: installation preserves settings and doctor distinguishes duplic
   assert.equal(configureCodexHooks(s.cwd, 'the-vault', { env: s.env }).changed, true);
   assert.equal(configureCodexHooks(s.cwd, 'the-vault', { env: s.env }).changed, false);
   assert.deepEqual(JSON.parse(fs.readFileSync(global, 'utf8')).hooks.Stop[0], original.hooks.Stop[0]);
-  assert.equal(inspectCodexHooks(s.cwd, s.env).duplicate.length, 5);
+  assert.equal(inspectCodexHooks(s.cwd, s.env).duplicate.length, 7);
   fs.writeFileSync(path.join(s.sources, 'rollout-unsupported.jsonl'), '{"other":"schema"}\n');
   const findings = doctor(s.root, s.config, { env: s.env, project: s.cwd, run: () => ({ status: 1 }) });
   assert.match(findings.find((x) => x.name === 'Codex hooks').message, /configuration only/);

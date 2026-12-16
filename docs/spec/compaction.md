@@ -80,7 +80,19 @@ Every layer appends a row to `<state>/compaction.jsonl`: ledger size at PreCompa
 
 ## Codex
 
-Not wired. Codex documents `PreCompact` and `PostCompact`, but their plain stdout is ignored and neither is described as adding instructions, so the summarizer cannot be given a ledger. `SessionStart` with source `compact` can add context, so layer 3 is possible; it needs the summary and the tool results read from Codex rollouts, which this release does not do. See [Agent hosts](hosts.md).
+Layers 3, 4 and 5 work on Codex. Layer 2 can only save the ledger, not hand it to the summarizer. All of it needs Codex capture opted in (`codex.capture` with a repository allowlist, [Agent hosts](hosts.md#enable-transcript-capture)), because it reads the session's rollout. Hook installation alone grants no transcript reads.
+
+- **PreCompact** builds and saves the ledger and prints nothing. Codex's PreCompact output takes only `continue`, `stopReason`, `suppressOutput` and `systemMessage`; nothing in it adds instructions to the summary.
+- **PostCompact** input carries no summary. By then Codex has written the compaction to the rollout as one `compacted` record, so PostCompact reads it there, compares and queues what was dropped. The record holds the summary in `payload.message`, or, for a remote compaction (what Codex 0.145 wrote in every case seen), an empty `message` and the summary encrypted in `payload.replacement_history`. Then the ledger can only be compared with the plain messages Codex kept (the user's), and the restore says so: those names may or may not be in the encrypted summary, and the session read them before the compaction.
+- **SessionStart** with source `compact` runs before the next model request and delivers the queued restore. If PostCompact found no summary, it compares with the one on disk itself.
+- **PreToolUse** checks outward Bash commands, MCP tools and `apply_patch` edits of curated pages against the rollout's tool outputs and user messages.
+- **`recall --session`** also finds a rollout by its session id.
+
+A rollout's tool outputs (`function_call_output`, `custom_tool_call_output`) and the user's messages are evidence; a prompt recorded twice counts once. The agent's messages, developer context (where hook context lands) and reasoning are not. Shell calls (`exec_command`, `shell` and similar, with `["bash", "-lc", "<script>"]` read as its script) count as Bash for the listing rules; code-mode `exec` does not. An MCP call's server comes from its `namespace`.
+
+Checked against Codex's generated hook schemas and its history and compaction source on 2026-12-16, and the record shapes against a real Codex 0.145 rollout (read only). Not run live: the account available had no credits.
+
+`recall --session` finds a Codex rollout through the same catalog as learning and recall, so the allowlist, activation cutoff, private ids and the headless, subagent and fork exclusions apply.
 
 ## Off
 
