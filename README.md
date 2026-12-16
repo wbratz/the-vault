@@ -247,17 +247,19 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 ## Honest limits
 
 - **One author, one demo repo.** No one else has used it yet.
-- **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
-- **Edit and command rules arrive with the result.** A rule for an edit or a command reaches the agent after the call ran, unless its trigger uses `deliver="before"`. A standing rule for a command cannot stop it.
-- **Compaction warnings arrive after the write, too.** Claude Code delivers PreToolUse context with the tool's result, so a pull request that names a guessed product is already open when the warning says so. Raising `autoCompactWindow` in Claude Code's settings makes compactions rarer; on 1M-token models the default compacts at about 367K tokens.
-- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, PreCompact and PostCompact. Claude Code also uses PostToolUseFailure. On Codex, compaction protection needs capture turned on and cannot instruct the summarizer; it still puts back what the summary dropped. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
-- **A route stays down until you reset it.** While a tool is marked down, every call to it is denied, so no later call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
-- **Learning uses model calls.** Both hosts use the configured backend, which defaults to Claude. Run `the-vault learn --dry-run` to preview the workload.
-- **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
-- **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.
-- **Recall reads your other sessions into this one.** Three days by default, this machine only. Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
-- **CI runs on macOS and Linux** with Node 20, 22 and 24, and Windows with Node 22.
-- **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
+- **A rule is advice, not a lock.** An agent that has read a rule can still go against it. In the demo, it asked the user instead of making the change.
+- **Most rules arrive after the action.** A rule about an edit or a command reaches the agent once the edit or command has already run. Only a page rule marked `deliver="before"` stops the call first. Standing rules can't stop a command.
+- **Compaction warnings arrive after the write too.** If the agent opens a pull request naming a product it never read, the warning comes once the PR exists, so it has to be fixed afterwards. Compacting less often helps: on 1M-token models Claude Code compacts at about 367K tokens by default, and `autoCompactWindow` in its settings raises that.
+- **Compaction protection is new.** It was checked live in one test session on Claude Code and never live on Codex (built from Codex's published schemas and source).
+- **Codex support is experimental.** Rules fire on Codex's shell commands, patch edits and MCP tools. On Codex, compaction protection needs transcript capture turned on, and it can't give the summarizer instructions, only put back what the summary dropped.
+- **Indirect changes slip past rules.** On both hosts, a script or another tool that edits files changes them without a page rule firing.
+- **A tool marked down stays down until you reset it.** While it's down, every call to it is refused, so no call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
+- **Learning costs model calls.** By default it runs on your Claude account. `the-vault learn --dry-run` shows how many calls it would make.
+- **A note you ask it to keep is searchable at once, but reaches a wiki page later.** It goes onto a page only when a page already covers the subject or a second source says the same thing.
+- **Prompt injection is reduced, not solved.** Facts come from transcripts, and an injected instruction disguised as a real fact can still get through.
+- **Recall copies your other sessions into this one.** It looks back three days, on this machine only. Keep a session out by listing it in `private-sessions.txt` ([recall](docs/spec/recall.md#privacy)).
+- **Tested on** macOS and Linux with Node 20, 22 and 24, and Windows with Node 22.
+- **If the-vault breaks, the agent carries on.** A hook that errors lets the edit or command go ahead.
 
 ## Status
 
