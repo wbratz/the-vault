@@ -1,6 +1,6 @@
 # File triggers
 
-**Does:** when the agent edits a file that matches a pattern, injects a named section of a wiki page, once per session.
+**Does:** when the agent edits a file or runs a command that matches a pattern, injects a named section of a wiki page, once per session.
 
 **Prevents:** a rule that exists in the vault but is never read, or read only at the start of the task. The rule reaches the agent at the edit, while it can still fix the change.
 
@@ -18,15 +18,16 @@ A wiki page carries an HTML comment next to the section it controls:
 - `path`: regex tested against the file path relative to the project root.
 - `deliver`: `after` (default) or `before`. See "When the text arrives".
 - `section`: the heading whose body is injected, up to the next heading of the same or higher level.
+- `id`: optional. The once-per-session state keys on it; without it, the page path plus the heading.
 
 ## Behaviour
 
-- Hook: `PreToolUse`, matcher `Write|Edit|MultiEdit`.
-- Reads `tool_input.file_path` from stdin JSON (verify the field name against the host docs before building; see [hooks-contract.md](hooks-contract.md)).
-- Finds every trigger whose `tools` and `path` match; injects each section once per session. State lives in a per-session file under the state dir, keyed by `session_id` and trigger id.
-- `deliver="after"` triggers never deny: they add context only. `deliver="before"` triggers deny the first matching edit, once per trigger per session (below).
-- At most 3 sections per event; the rest wait for the next matching edit.
-- The injected text starts with its source: `From <page path>, "<section>":`.
+- Hook: `PreToolUse`, matcher `Write|Edit|MultiEdit|Bash|mcp__.*` (`Bash` for command triggers, `mcp__.*` for [routes](routes.md)).
+- Reads `tool_input.file_path` (or `path`), and `tool_input.command` for Bash, from stdin JSON ([hooks-contract.md](hooks-contract.md)).
+- Finds every trigger whose `tools` and `path` (or `command`) match; injects each section once per session. State lives in a per-session file under the state dir, keyed by `session_id` and trigger id.
+- `deliver="after"` triggers never deny: they add context only. `deliver="before"` triggers deny the first matching edit or command, once per trigger per session (below).
+- At most 3 sections per event; the rest wait for their next match.
+- The injected text starts with its source, `From <page path>:`, then the section from its heading down.
 
 ## When the text arrives (checked 2026-12-08)
 
@@ -58,12 +59,12 @@ For `before`:
 A trigger can match a shell command instead of a file path:
 
 ```markdown
-<!-- vault:trigger command="git push|gh pr create" section="## Before pushing" -->
+<!-- vault:trigger command="git push|gh pr create" section="## Before pushing" deliver="before" -->
 ## Before pushing
 Run the tests first.
 ```
 
-`tools` defaults to `Bash` when `command=` is given. The command is matched after heredoc bodies and quoted text that holds a space (commit messages, PR bodies, `echo` text) are removed, so a command that only mentions `git push` does not fire. It fires once per session like a path trigger, and `deliver="before"` works too. A trigger may carry both `path` and `command`. The hook matcher includes `Bash` (`the-vault install` sets it).
+`tools` defaults to `Bash` when `command=` is given. The command is matched after heredoc bodies and quoted text that holds a space (commit messages, PR bodies, `echo` text) are removed, so a command that only mentions `git push` does not fire. It fires once per session like a path trigger. Without `deliver="before"` the section arrives with the command's result, after it ran, which is why the example stops the push first. A trigger may carry both `path` and `command`. The hook matcher includes `Bash` (`the-vault install` sets it).
 
 ## Fail open
 
@@ -72,10 +73,6 @@ Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A t
 ## Deferred
 
 - Writes made through shell commands (redirects, `sed -i`, scripts). Needs reliable parsing of what a command writes; a command trigger matches the command text, not what it writes.
-
-## Open questions
-
-- Id for the once-per-session state: page path plus section heading, or an explicit `id=`? Heading is simpler; an explicit id survives renames. Start with an optional `id=`.
 
 ## Codex patch targets
 

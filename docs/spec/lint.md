@@ -24,9 +24,9 @@
 - A generated link whose path has spaces uses `<...>` form; lint accepts both.
 - `--fix` is not in v0.1. Lint reports; it never edits pages.
 
-## Not in v0.1
+## Not yet
 
-Drift (does a page still match the sources it cites), contradictions between pages, vocabulary checks. These need a model and belong to a later scheduled job.
+Drift: does a page still match the sources it cites. It needs a model and belongs to a scheduled job. Two other items on the v0.1 list came later: vocabulary checks are in lint ([below](#vocabulary-routes-and-rules)), and contradictions between pages are found by the tick's cohesion step ([cohesion](cohesion.md)), not by lint.
 
 ## Open questions
 

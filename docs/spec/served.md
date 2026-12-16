@@ -1,8 +1,8 @@
 # Served
 
-**Does:** after every turn, shows you one line saying what the-vault gave that turn: the rule a trigger delivered, searches run, pages read, notes stored. The model never sees it, so it costs no context.
+**Does:** after a turn in which a trigger fired or the agent ran `the-vault search`, read a vault page or stored a note, shows you one line saying so: the rule a trigger delivered, searches run, pages read, notes stored. Standing rules, tool routes, recall and the router are not counted.
 
-**Prevents:** a memory you can't see working. If a rule reached the agent, or nothing did, you know in real time.
+**Prevents:** a memory you can't see working. When a trigger's rule reaches the agent, or the agent runs `the-vault search`, reads a vault page or stores a note, you know in real time.
 
 ```
 the-vault · rule from wiki/runbook.md · searched 1× · read 2 pages · stored 1
@@ -14,12 +14,12 @@ A Stop hook (`the-vault hook stop`) reads the tail of the session transcript (la
 
 | Part | Counted when |
 |---|---|
-| `rule from <page>` | a file trigger fired this turn (the trigger state file records each fire with a time) |
+| `rule from <page>` | a trigger (file or command) fired this turn (the trigger state file records each fire with a time) |
 | `searched N×` | a Bash command that runs `the-vault search` (text inside a heredoc or an `echo` does not count) |
 | `read N pages` | a Read of a `.md` file inside the vault (not `vault.yaml` or `log.md`) |
 | `stored N` | `the-vault stage`, or a Write/Edit under `inbox/`, `raw/` or `wiki/` |
 
-Nothing served: no output. Output goes in the hook's `systemMessage`, which the person sees and the model does not.
+Nothing served: no output. Output goes in the hook's `systemMessage`, which Claude Code shows to you. Whether the model also sees it is not checked ([hooks-contract.md](hooks-contract.md)).
 
 ## Off, and where it stays quiet
 

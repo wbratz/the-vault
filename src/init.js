@@ -70,7 +70,7 @@ Vault created with \`the-vault init\`.
     'lessons/.gitkeep': '',
     'proposed.md': `# Proposed
 
-Changes to what a page already says, and lessons from corrections. A person reads these; the agent never applies them.
+Changes to what a page already says, and lessons from corrections. A person settles these. One exception: the automatic loop can turn a well-evidenced lesson into a standing rule; it notes that under the lesson and lists the rule in \`rules/applied.md\`.
 `,
     'applied.md': `# Applied
 

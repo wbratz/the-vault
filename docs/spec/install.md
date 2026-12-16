@@ -13,7 +13,7 @@ the-vault install --remove        # take the hooks out of ~/.claude/settings.jso
 - **No double runs.** `--global` also takes the-vault's entries out of the vault's own settings, and `doctor` warns if both exist.
 - **Finds the vault.** A global hook runs in any folder, so `--global` records the vault as the default (the pointer file `init` writes). Inside a vault folder, that vault wins.
 - **Global install only.** The command is written as `the-vault` or the absolute script path; an `npx` copy is refused because its folder disappears.
-- **Plugin users** need none of this: the plugin's own hooks are already global.
+- **Plugin users** need none of this: the plugin's own hooks are already global. `doctor` reads only the settings files, so it reports the plugin's hooks as missing; do not run `install` because of that warning, or the hooks run twice.
 
 ## Codex
 

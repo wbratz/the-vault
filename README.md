@@ -2,7 +2,7 @@
 
 # the-vault
 
-### Your coding agent's memory. It learns from every session on its own, and hands back the right rule at the moment it matters.
+### A memory for AI agents. It learns from every session on its own, and hands back the right rule at the moment it matters.
 
 [![ci](https://github.com/wbratz/the-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/wbratz/the-vault/actions/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-20%2B-3c873a)
@@ -20,7 +20,7 @@ Plain Markdown in your repo. No database, no server, no API key. Zero dependenci
 
 Agents don't fail because the knowledge doesn't exist. They fail because it was in a Slack thread, a closed session, or a wiki page nobody opened until the deploy broke.
 
-the-vault closes that loop. It captures what happens in your sessions, files it as cited Markdown, and puts the one rule that applies in front of the agent at the moment it is about to act.
+the-vault closes that loop. It captures what happens in your sessions, files it as cited Markdown, and puts the one rule that applies in front of the agent at the step where it matters.
 
 ## See it work
 
@@ -48,24 +48,26 @@ flowchart LR
     N([Notes you told the agent]) --> R[route inbox]
     M --> I[integrate onto wiki pages]
     R --> I
-    I --> H[refresh hot.md]
+    I --> T[tag and link pages]
+    T --> P[promote standing rules]
+    P --> H[refresh hot.md]
     H --> G[(git commit)]
     G -. next session .-> A([Agent gets the right rule])
 ```
 
 1. **Learn.** A finished session is read whole. Decisions, gotchas, conventions and how-to-run-it are kept, each with your exact words. Code checks every quote against the transcript and drops anything with no reason, anything that is only status, and anything a later turn reversed.
 2. **Place.** New facts are added to the wiki page they belong on, with a source tag. Pages that need a human's judgment are left for you. A new page appears only after two independent sources.
-3. **Deliver.** The next session starts with a short pointer list, gets "what did we just talk about?" answered from your other sessions, and gets a page's rule the moment it edits the file the rule is about.
+3. **Deliver.** The next session starts with a short pointer list. Your messages bring the standing rules that apply, and "what did we just talk about?" is answered from your other sessions. An edit or command a rule covers gets that rule with its result, or is stopped first so the agent reads it (`deliver="before"`). A connected (MCP) tool that fails in a known way gets the way around it.
 
 Say "remember that staging uses port 5433" in any session and it is filed. Ask for it in a fresh session and it is found.
 
 ## Try it
 
-Node 20 or newer, no dependencies.
+For now it works only with Claude Code. Node 20 or newer, no dependencies.
 
 ```bash
 npm i -g the-vault
-the-vault init ~/my-vault --hooks --schedule   # 3 questions, hooks and the daily job
+the-vault init ~/my-vault --hooks --schedule   # 2 questions, then the hooks and the daily job
 ```
 
 Install it globally: the hooks and the daily job call the command, so an `npx` copy would vanish from under them.
@@ -75,7 +77,7 @@ Install it globally: the hooks and the daily job call the command, so an `npx` c
 That's it. Open Claude Code in any project and it uses that vault. Check the wiring any time:
 
 ```bash
-the-vault doctor     # hooks, schedule, claude login, git, last run
+the-vault doctor     # hooks, schedule, the claude command, git, last run
 ```
 
 Look around first with the bundled demo vault:
@@ -84,7 +86,7 @@ Look around first with the bundled demo vault:
 cd examples/demo-vault
 node ../../bin/the-vault.js search "retry policy"
 node ../../bin/the-vault.js recent                    # your newest sessions, read live
-node ../../bin/the-vault.js learn --last --dry-run    # what would be kept, no model call
+node ../../bin/the-vault.js learn --dry-run           # which sessions it would read, no model call
 node ../../bin/the-vault.js tick --dry-run            # the whole loop, writes nothing
 ```
 
@@ -98,17 +100,17 @@ Each has one spec page in [docs/spec](docs/spec/README.md).
 
 | | Mechanism | What it does |
 |---|---|---|
-| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a small pointer list (512 bytes for the demo), not the pages. The agent opens what it needs. |
-| 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit gets that section, once; with `deliver="before"` the edit is stopped and the rule shown first. |
-| 🔁 | **[Tick](docs/spec/tick.md)** | The automatic loop: learn, route, integrate, lessons, hot.md, commit. Daily schedule plus a session-start self-heal. |
+| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a small pointer list, not the pages. The agent opens what it needs. |
+| 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit or command gets that section with its result, once; with `deliver="before"` the call is stopped and the rule shown first. |
+| 🔁 | **[Tick](docs/spec/tick.md)** | The automatic loop: learn, route, integrate, lessons, tags, cohesion, rules, hot.md, commit. Daily schedule plus a session-start self-heal. |
 | 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. Supersession: only where the session ended is kept. |
 | 📌 | **[Integrate](docs/spec/integrate.md)** | Places facts on the right page. Code supplies the provenance, authority is set per page type, and a new page needs two sources. |
 | 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
 | 🔗 | **[Cohesion](docs/spec/cohesion.md)** | Pages checked against each other: related pages get See-also links, and a contradiction is filed only when both quotes are really on their pages. |
 | 🗂️ | **[Ontology](docs/spec/ontology.md)** | A shared vocabulary: search finds a page by another name for the same thing, a session in a project is shown the pages that apply to it, and the tick tags new pages. |
-| 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, promoted by the tick and shown at the moment it applies (first message, a matching prompt, a matching command). |
-| 🚧 | **[Routes](docs/spec/routes.md)** | A tool that fails is marked down; calls are denied and the way around is shown. |
-| 👁️ | **[Served](docs/spec/served.md)** | A one-line note after every turn of what the vault gave it. You see it; the model does not. |
+| 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, promoted by the tick and shown at the moment it applies (first message, a matching prompt, the result of a matching command). |
+| 🚧 | **[Routes](docs/spec/routes.md)** | A connected (MCP) tool that fails in a known way is marked down until you reset it. The agent gets the way around, and later calls are denied with it. |
+| 👁️ | **[Served](docs/spec/served.md)** | After a turn that fired a trigger, ran `the-vault search`, read a vault page or stored a note, one line shown to you says so. |
 | 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
 | ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
 | 🔎 | **[Search](docs/spec/search.md) and [lint](docs/spec/lint.md)** | Ranked search that says so on a miss. Lint checks frontmatter, links, raw immutability, orphans, staleness. |
@@ -122,7 +124,7 @@ A trigger looks like this:
 `RETRY_MAX_ATTEMPTS` must stay at 5 or below. ...
 ```
 
-Everything is Markdown in your repo, except recall, which reads Claude Code's own transcripts. A person can read, diff and fix any of it, and `git revert` undoes anything the loop wrote.
+Everything is plain text in your repo, with two exceptions: recall reads Claude Code's own transcripts, and hook state (which triggers and rules a session was shown, which tools are marked down) lives in `~/.local/state/the-vault`. A person can read, diff and fix any of it, and `git revert` undoes anything the loop wrote.
 
 ## Safe to leave running
 
@@ -130,14 +132,17 @@ Everything is Markdown in your repo, except recall, which reads Claude Code's ow
 - **Quote-checked.** The model proposes; code verifies. A fact whose quote isn't in the transcript is dropped.
 - **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
 - **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
-- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_AUTO=off` the self-heal, `the-vault schedule --uninstall` the daily job.
+- **Rules it adds itself are listed.** The loop can turn a lesson into a standing rule with no one approving it, when the same correction came up in two sessions (or you logged it with `the-vault lesson`) and a model check finds no conflict with your pages or live rules. Each one is listed in `rules/applied.md`. `the-vault rules remove <id>` drops it; `rules.promote: false` keeps the register hand-written.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the self-heal, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
-- **Claude Code only.** The hooks use its PreToolUse and SessionStart events, checked on Claude Code 2.1.337. Other agents would need an adapter.
+- **Claude Code only.** The hooks use six of its events: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure and Stop. The first three were checked live on Claude Code 2.1.337. Other agents would need an adapter.
 - **Tested on macOS and Linux** (CI, Node 20, 22, 24). Windows is untested.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
+- **Edit and command rules arrive with the result.** A rule for an edit or a command reaches the agent after the call ran, unless its trigger uses `deliver="before"`. A standing rule for a command cannot stop it.
+- **A route stays down until you reset it.** While a tool is marked down, every call to it is denied, so no later call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
 - **Learning spends your Claude account's model calls** (`--dry-run` shows how many first). A quote proves the words were said, not that they are right.
 - **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
 - **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.

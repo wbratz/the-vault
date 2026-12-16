@@ -37,7 +37,7 @@ const HELP = `the-vault <command>
   search "<terms>" [--raw] [--no-expand] [--limit N] [--json]   find pages
   recent [-k N] [--days D] [--scope repo] [--json]
                                                   what you just talked about: newest sessions, read live
-  tick [--dry-run] [--no-git] [--catch-up]       the whole automatic loop once: learn, route, integrate, lessons, hot.md, commit
+  tick [--dry-run] [--no-git] [--catch-up]       the whole automatic loop once: learn, route, integrate, lessons, tags, cohesion, rules, hot.md, commit
   schedule --install | --uninstall | --status [--at HH:MM]
                                                   run the tick every day by itself (launchd, systemd or cron)
   doctor                                          check the wiring: hooks, schedule, claude, git, last tick
@@ -60,12 +60,16 @@ const HELP = `the-vault <command>
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks|--local-hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
-  install [--host claude|codex] [--global] [--bin "<command>"]          add the hooks: to the vault only, or --global to every project (~/.claude/settings.json)
+  install [--host claude|codex] [--global] [--bin "<command>"]
+                                                  install project or global hooks
   install [--host claude|codex] --remove [--global]  remove installed hooks
-  hook <session-start|pre-tool-use|post-tool-use|user-prompt-submit|stop> [--host claude|codex]            run a hook (reads the host's JSON on stdin)
+  hook <session-start|user-prompt-submit|pre-tool-use|post-tool-use|post-tool-use-failure|stop> [--host claude|codex]
+                                                  run a hook (reads the host's JSON on stdin)
 
-Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used.
-VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only the recall hook. VAULT_SERVED=off turns off the per-turn "served" line.
+Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used,
+else the default vault that init, install --global or schedule --install recorded.
+VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only recall. VAULT_RULES=off turns off standing rules.
+VAULT_SERVED=off turns off the per-turn "served" line.
 `;
 
 function readStdin() {

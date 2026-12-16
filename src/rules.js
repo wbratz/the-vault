@@ -9,7 +9,7 @@ import { writeAtomic } from './delivery.js';
  * the moment they apply. A rule is `{id, text, when, evidence, source, added}`. `when` is one of:
  *   {session: true}      shown with the first prompt of a session (and again after a compaction)
  *   {prompt: "<regex>"}  shown when the person's message matches (pasted blocks ignored)
- *   {command: "<regex>"} shown before a Bash command that matches (quoted text and heredocs ignored)
+ *   {command: "<regex>"} shown with the result of a Bash command that matches, after it ran (quoted text and heredocs ignored)
  * Each rule is shown at most once per session, at most `max_per_event` per event. A prompt the session already
  * had, word for word, matches nothing (a /loop tick re-sends its prompt). Every showing is logged.
  */

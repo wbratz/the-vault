@@ -1,6 +1,6 @@
 # Host contract: Claude Code hooks
 
-What the-vault relies on, checked against https://code.claude.com/docs/en/hooks on 2026-12-08. **Rows marked "summary" were read through a model summary, not the page text: re-verify before building.**
+What the-vault relies on, checked against https://code.claude.com/docs/en/hooks on 2026-12-08. The last four rows were read from the page text on 2026-12-12 and are not checked live.
 
 | Fact | Status |
 |---|---|
@@ -17,12 +17,16 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 | Plugin hooks live in `hooks/hooks.json`; scripts are referenced with `${CLAUDE_PLUGIN_ROOT}` | verified; `claude plugin marketplace add wbratz/the-vault` and `claude plugin install the-vault@the-vault` succeed from GitHub (tested in an isolated config dir) |
 | Matcher: `*`, empty or omitted matches all; letters, digits, `_`, `-`, space, `,`, `|` are exact names; anything else is a JavaScript regex | verified |
 | Default command timeout 600 s; UserPromptSubmit lowered to 30 s | verified |
+| PostToolUseFailure runs when a tool that started fails, including an MCP tool that returned an error result; stdin has `tool_name`, `tool_input` and an `error` string; it accepts `additionalContext`. A call rejected before it runs (a permission denial, for example) does not fire it | page text, 2026-12-12; not checked live |
+| PostToolUse runs after a tool succeeds; stdin has `tool_input` and `tool_response`. The page lists no `is_error` field, which the route code also reads | page text, 2026-12-12; not checked live |
+| A Stop hook's top-level `systemMessage` is shown to the user (page: "Warning message shown to the user") | page text, 2026-12-12; not checked live |
+| Whether a Stop hook's `systemMessage` also reaches the model | the page does not say; not checked live |
 
 ## What this means for the design
 
 - Keep every context block far under 10,000 characters; the router targets 2 KB.
-- Default triggers never deny (fail open). `deliver="before"` triggers use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude".
-- Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as a plain `npx` installer that writes the same hooks into settings.
+- Default triggers never deny (fail open). `deliver="before"` triggers use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude". A tool route that is down denies every call to its tools the same way ([routes](routes.md)).
+- Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as an npm package whose `install` writes the same hooks into settings. An `npx` copy is refused, because its folder disappears.
 - Other agents' hook formats are out of scope for v0.1.
 
 ## Codex command hooks

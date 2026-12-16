@@ -1,6 +1,6 @@
 # Lessons
 
-**Does:** turns the moments you correct the assistant into proposals for the vault. A correction ("that's not what I asked", "why did you add a flag for this?", "is this configurable or no?") is mined from the session transcripts with no model call, queued, and judged in batches into entries in `proposed.md` that you accept or drop.
+**Does:** turns the moments you correct the assistant into proposals for the vault. A correction ("that's not what I asked", "why did you add a flag for this?", "is this configurable or no?") is mined from the session transcripts with no model call, queued, and judged in batches into entries in `proposed.md` that you accept or drop. A well-evidenced one can also become a standing rule ([rules](rules.md)).
 
 **Prevents:** saying the same thing twice. A rule you had to state mid-session is a rule some page should carry, or carried already without anything making the session read it. Without a loop the correction lives in one transcript and the next session repeats the mistake.
 
@@ -45,7 +45,7 @@ At most 6 signals per session, counting those queued on earlier runs. Headless r
 
 A batch whose call fails stays pending and the next batch still runs. A missing `claude` program stops the drain at once and is reported in `errors`. An item the model skipped stays pending. State is written after every batch, so a later failure keeps what was decided.
 
-Nothing here edits a wiki page. A lesson is a change to an opinion and only a person applies it.
+Nothing here edits a wiki page. A lesson is a change to an opinion, so only a person puts it on a page. The tick's `rules` step can make a well-evidenced lesson a standing rule ([rules](rules.md)).
 
 ## Not in this page
 
