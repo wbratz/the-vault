@@ -8,6 +8,8 @@ const HOOKS = [
   { event: 'PostToolUseFailure', matcher: 'mcp__.*', arg: 'post-tool-use-failure' },
   { event: 'UserPromptSubmit', matcher: '', arg: 'user-prompt-submit' },
   { event: 'Stop', matcher: '', arg: 'stop' },
+  { event: 'PreCompact', matcher: '', arg: 'pre-compact' },
+  { event: 'PostCompact', matcher: '', arg: 'post-compact' },
 ];
 
 function readSettings(file) {

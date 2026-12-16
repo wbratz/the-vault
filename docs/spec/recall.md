@@ -32,6 +32,10 @@ This reads your other sessions' prompts and last replies into the current one, a
 - **`VAULT_RECALL_SCOPE=repo`** limits the hook to sessions from the current directory.
 - **`VAULT_RECALL=off`** turns recall off. The same hook still shows standing rules (`VAULT_RULES=off` stops those). `VAULT_OFF=1` turns every hook off.
 
+## Within one session
+
+`the-vault recall --session <id> "<terms>"` searches one session's own tool results and typed messages, across its compactions, with transcript line numbers. It is how an agent reopens what it read before a summary replaced it. See [compaction](compaction.md).
+
 ## Not in this page
 
 Storing what a session learned: see [learn.md](learn.md). Recall is episodic and read live; learn keeps what lasts.

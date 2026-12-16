@@ -13,10 +13,12 @@ import { servedThisTurn, formatServed } from './served.js';
 import { rulesForPrompt, rulesForCommand, resetShown } from './rules.js';
 import { routeGate, routeObserve } from './routes.js';
 import { warnOnWrite } from './tags.js';
+import { off as compactionOff, preCompact, postCompact, restore, takePending } from './compaction.js';
+import { outwardWarning } from './outward.js';
 
 /**
  * Handle one hook event. Fails open: any problem returns no output.
- * @param {string} event 'session-start' | 'pre-tool-use' | 'post-tool-use' | 'post-tool-use-failure' | 'user-prompt-submit' | 'stop'
+ * @param {string} event 'session-start' | 'pre-tool-use' | 'post-tool-use' | 'post-tool-use-failure' | 'user-prompt-submit' | 'stop' | 'pre-compact' | 'post-compact'
  * @param {string} stdinText the JSON the host sends on stdin
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{stdout: string, stderr: string}}
@@ -61,7 +63,8 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
           if (input.source === 'compact') resetShown(input, env);
           record('router context');
         });
-        return out('SessionStart', router + extra);
+        const back = (input.source === 'compact' || input.source === 'resume') && compactionFor(input, config, env, (file) => restore(input, file, root, config, env));
+        return out('SessionStart', router + extra + (back ? '\n\n' + back : ''));
       }
       if (event === 'pre-tool-use') {
         const gate = routeGate(input, root, config, env);
@@ -71,8 +74,10 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
         if (r?.deny) { record(...pages); return deny(r.deny); }
         const rule = rulesForCommand(input, root, config, env);
         const warning = warnOnWrite(input, root, config, env);
-        record(...pages, rule && 'standing rules', warning && 'write guidance');
-        const parts = [r?.context, rule, warning].filter(Boolean);
+        const back = compactionFor(input, config, env, () => takePending(input.session_id, env));
+        const outward = compactionFor(input, config, env, (file) => outwardWarning(input, file, root, config, env));
+        record(...pages, rule && 'standing rules', warning && 'write guidance', (back || outward) && 'compaction guidance');
+        const parts = fit([r?.context, outward, back, rule, warning].filter(Boolean), 9500);
         return parts.length ? out('PreToolUse', parts.join('\n\n---\n\n')) : none;
       }
       if (event === 'post-tool-use' || event === 'post-tool-use-failure') {
@@ -91,8 +96,18 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
           record(guidance && 'standing rules', recall && 'recent-session recall');
           return guidance;
         });
-        const parts = [rule, recall].filter(Boolean);
+        const back = compactionFor(input, config, env, () => takePending(input.session_id, env));
+        const parts = [back, rule, recall].filter(Boolean);
         return parts.length ? out('UserPromptSubmit', parts.join('\n\n')) : none;
+      }
+      if (event === 'pre-compact') {
+        // Plain stdout is added to the summary instructions. Never exit 2 here: that would block the compaction.
+        const text = compactionFor(input, config, env, (file) => preCompact(input, file, root, config, env));
+        return text ? { stdout: text + '\n', stderr: '' } : none;
+      }
+      if (event === 'post-compact') {
+        compactionFor(input, config, env, (file) => postCompact(input, file, config, env));
+        return none;
       }
       if (event === 'stop') {
         // Shows the person what the turn that just ended was given. Never reaches the model. Skips headless runs.
@@ -115,6 +130,34 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
     return event === 'session-start' || event === 'user-prompt-submit' ? dispatch() : serialized(dispatch);
   } catch {
     return { ...none, stderr: 'the-vault: hook failed open\n' };
+  }
+}
+
+/** Parts in priority order, cut so the joined text stays under the host's 10,000-character cap. */
+function fit(parts, max) {
+  const out = [];
+  let left = max;
+  for (const p of parts) {
+    if (left < 200) break;
+    out.push(p.length > left ? p.slice(0, left - 1) + '…' : p);
+    left -= Math.min(p.length, left) + 7;
+  }
+  return out;
+}
+
+/**
+ * Run a compaction layer on this session's transcript: Claude main sessions only (not a subagent's calls, not a
+ * private session), a transcript under the projects folder, never throwing.
+ */
+function compactionFor(input, config, env, fn) {
+  if (input.host !== 'claude' || compactionOff(config, env) || !input.transcript_path || input.agent_id || input.agent_type) return null;
+  try {
+    const ids = privateIds(env, config);
+    if (!ids || privateId(ids, 'claude', input.session_id || path.basename(input.transcript_path, '.jsonl'))) return null;
+    const t = realFile(input.transcript_path, projectsDir(env));
+    return t ? fn(t.file) : null;
+  } catch {
+    return null;
   }
 }
 

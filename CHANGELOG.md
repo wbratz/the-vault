@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Compaction protection
+
+Claude Code replaces a long session with a summary the model writes. A name the session read survives only if the summary keeps it. New, all mechanical and fail-open ([compaction](docs/spec/compaction.md)):
+
+- `init` writes a `## Compact Instructions` section into the vault's `CLAUDE.md` asking the summarizer for a facts ledger.
+- A PreCompact hook gives the summarizer a ledger of the vault terms, IDs, URLs and files the session read since the last compaction, and saves it.
+- After a compaction, what the summary dropped is put back with transcript line numbers: PostCompact compares and queues it for the next prompt or tool call (Claude Code writes the summary to disk only after SessionStart returns); on `--resume`, SessionStart compares and adds it.
+- On outward writes after a compaction (pull requests, issues, comments, API writes, MCP create/send tools, curated vault pages), PreToolUse names product-like phrases the session never read and shows what it read before the compaction about the subjects the write names.
+- `the-vault recall --session <id> "<terms>"` searches one session's own tool results across its compactions.
+- Every layer logs to `compaction.jsonl` in the state folder, including how much of the ledger each summary kept.
+- New hooks: PreCompact and PostCompact. Re-run `the-vault install` (or `install --global`) to add them; `doctor` warns while PreCompact is missing. `VAULT_COMPACTION=off` or `compaction.exclude: true` turns it off.
+- Codex is not wired: its PreCompact output cannot add instructions. See [Agent hosts](docs/spec/hosts.md).
+
 ## 0.7.0-rc.1
 
 Codex support is experimental. Installing command hooks and enabling transcript capture are separate choices. See [Agent hosts](docs/spec/hosts.md) for setup and exclusions.

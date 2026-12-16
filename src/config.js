@@ -20,6 +20,8 @@ export const DEFAULTS = Object.freeze({
   tags: { exclude: false, max_calls: 25 },
   cohesion: { exclude: false, max_calls: 12, min_score: 0.18, link_min_score: 0.3, max_links: 5, min_confidence: 6 },
   rules: { exclude: false, max_per_event: 6, promote: true, min_sessions: 2, max_calls: 6 },
+  // Compaction protection: a facts ledger for the summarizer, dropped names put back, outward-write checks.
+  compaction: { exclude: false, ledger_max: 30, restore_max: 25, restore_chars: 4000 },
   inbox: { routes: {}, categories: ['sources', 'notes'] },
   schedule: { at: '03:00', catch_up_hours: 6, stale_hours: 25 },
   git: { commit: true, push: false },
