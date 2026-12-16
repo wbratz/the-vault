@@ -206,7 +206,7 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 
 | | | |
 |---|---|---|
-| 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. Only where the session ended is kept. |
+| 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. If the session changed its mind, only the final decision is kept. |
 | 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
 | 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
 | ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
