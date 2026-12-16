@@ -8,6 +8,16 @@ import { makeVault } from './helpers.js';
 
 const lockFile = (root) => path.join(root, '.the-vault', 'cadence.lock');
 
+test('mounts without hard links retain exclusive ownership, including while the record is empty', (t) => {
+  const root = makeVault();
+  t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error(), { code: 'ENOTSUP' }); });
+  const release = acquireLock(root, 'first');
+  assert.throws(() => acquireLock(root, 'second'), CadenceBusy);
+  release();
+  fs.writeFileSync(lockFile(root), '');
+  assert.throws(() => acquireLock(root, 'too early'), CadenceBusy);
+});
+
 function deadPid() {
   const r = spawnSync(process.execPath, ['-e', '0']);
   return r.pid; // exited, so the pid is free

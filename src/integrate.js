@@ -8,7 +8,7 @@ import { amendPage, ground, oneLine } from './amend.js';
 import { laneAction } from './authority.js';
 import { search } from './search.js';
 import { parseFile, keepForPages, fileSid, HOME as SESSION_HOME } from './learn.js';
-import { privateIds, privateId, catalog, captureReady } from './hosts/index.js';
+import { privateIds, privateId } from './hosts/index.js';
 import { hasSecret } from './privacy.js';
 
 /**
@@ -182,25 +182,37 @@ function interleave(xs) {
   return out;
 }
 
-function sourceFilter(root, config, env, privateSessions) {
-  // Load eligible rollouts at most once per run, even when a backlog spans many sessions.
-  let codexKeys;
+function sourceFilter(root, config, privateSessions, errors) {
   return (rel) => {
     if (!isSession(rel, config)) return true;
-    if (!privateSessions || config.session_knowledge.exclude) return false;
+    if (!privateSessions) return false;
     const sid = fileSid(rel);
-    if (!sid.startsWith('codex-')) return !privateId(privateSessions, 'claude', sid);
-    if (!captureReady(config) || privateId(privateSessions, 'codex', sid.slice(6))) return false;
-    codexKeys ??= new Set(catalog(root, config, { env, host: 'codex' }).map((s) => s.sessionKey));
-    return codexKeys.has(sid);
+    const codex = sid.startsWith('codex-');
+    if (privateId(privateSessions, codex ? 'codex' : 'claude', codex ? sid.slice(6) : sid)) return false;
+    // Capture policy controls transcript reads. A verified note is already in the vault and
+    // can outlive its rollout. Check the durable identity and current privacy policy instead.
+    const fd = fs.openSync(path.join(root, rel), 'r');
+    const buf = Buffer.alloc(8192);
+    let header;
+    try {
+      header = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)).split(/\r?\n## /, 1)[0];
+    } finally { fs.closeSync(fd); }
+    const id = /^- Native session: ([\w-]+)$/m.exec(header)?.[1];
+    if (!codex && !id && !/^- (Host: codex|Transcript: `codex:\/\/)/m.test(header)) return true;
+    if (!id || sid !== 'codex-' + id || !/^- Host: codex$/m.test(header) ||
+        /^- Transcript: `codex:\/\/([\w-]+)`,/m.exec(header)?.[1] !== id) {
+      errors?.push('Skipped session note with inconsistent Codex provenance: ' + rel);
+      return false;
+    }
+    return true;
   };
 }
 
 /** `[rel, date]` for raw sources not yet done, newest and oldest alternating (half of each run goes to the backlog). */
-export function dueSources(root, config, state, { env = process.env, private: priv = privateIds(env, config) } = {}) {
+export function dueSources(root, config, state, { env = process.env, private: priv = privateIds(env, config), errors } = {}) {
   const ic = config.integrate;
   const skip = ic.skip.map(globRx);
-  const eligible = sourceFilter(root, config, env, priv);
+  const eligible = sourceFilter(root, config, priv, errors);
   const out = [];
   for (const f of walk(path.join(root, config.dirs.raw), TEXT)) {
     const r = relTo(root, f);
@@ -348,9 +360,9 @@ export function runIntegrate(root, config, opts = {}) {
     if (!fs.existsSync(abs)) throw new Error(`no such file: ${opts.only}`);
     // Match the same canonical key as discovery, including for Windows paths and symlink aliases.
     const r = inside(fs.realpathSync(root), fs.realpathSync(abs));
-    const eligible = sourceFilter(root, config, env, privateIds(env, config));
+    const eligible = sourceFilter(root, config, privateIds(env, config), out.errors);
     due = eligible(r) ? [[r, stamp]] : [];
-  } else due = dueSources(root, config, state, { env });
+  } else due = dueSources(root, config, state, { env, errors: out.errors });
   out.due = due.length;
   if (opts.dryRun) {
     for (const [r] of due) {
@@ -414,11 +426,9 @@ export function runIntegrate(root, config, opts = {}) {
         units[k].forEach((it, n) => {
           const t = tags.get(n + 1);
           if (t && t.for_assistant) {
+            if (it.said_by !== 'user') return;
             out.lessons++;
-            if (opts.onLesson && it.said_by === 'user') {
-              const origin = /^- Transcript: `(codex:\/\/[\w-]+)`,/m.exec(text)?.[1];
-              opts.onLesson({ scope: 'session', sid: fileSid(rel), rule: it.statement, why: it.why, source: origin || rel, line: it.line });
-            }
+            opts.onLesson?.({ scope: 'session', sid: fileSid(rel), rule: it.statement, why: it.why, source: rel, line: it.line });
             return;
           }
           const ids = t ? resolveIds(terms, t.about) : [];

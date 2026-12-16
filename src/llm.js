@@ -2,9 +2,30 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { hasSecret } from './privacy.js';
 
-/** Thrown when the model program is not installed: a problem with the machine, not with one chunk of text. */
-export class BinaryUnavailable extends Error {}
+/** Safe to report in a cadence log. */
+export class ModelError extends Error {}
+/** A missing executable affects the whole run, so stop retrying individual chunks. */
+export class BinaryUnavailable extends ModelError {}
+
+// Backend output can echo a transcript, credentials or a full JSON result into a committed log.
+// Report actionable categories and flag names, never arbitrary excerpts.
+function reason(output) {
+  const text = String(output || '').slice(0, 16384);
+  const flag = /(?:unknown|unrecognized|unexpected|invalid) (?:option|argument|flag)[:\s'"]+(--?[a-z][\w-]{0,60})/i.exec(text)?.[1];
+  if (flag) return 'unsupported option' + (hasSecret(flag) ? '' : ' ' + flag);
+  if (/quota|billing|insufficient credits?|credit balance|usage limit/i.test(text)) return 'model quota or billing limit reached';
+  if (/rate.limit|too many requests|\b429\b/i.test(text)) return 'rate limited, retry later';
+  if (/not logged in|log ?in|sign in|unauthori[sz]ed|authentication|credentials?|api[ _-]?key|\b401\b/i.test(text)) return 'authentication failed, check the model login or credentials';
+  if (/permission denied|forbidden|\b403\b/i.test(text)) return 'permission denied, check model access';
+  if (/context.{0,20}(?:limit|length)|too many tokens|prompt is too long/i.test(text)) return 'input exceeds the model context limit';
+  if (/timed? ?out|ETIMEDOUT/i.test(text)) return 'model request timed out';
+  if (/ENOTFOUND|ECONN|network|fetch failed/i.test(text)) return 'network connection failed';
+  if (/overloaded|unavailable|\b50[0234]\b/i.test(text)) return 'model service unavailable';
+  if (/unknown model|model not found|invalid model/i.test(text)) return 'unknown model, check the configured model name';
+  return 'unrecognized backend error, check the model command locally';
+}
 
 function envelope(stdout) {
   let j;
@@ -15,7 +36,7 @@ function envelope(stdout) {
     if (!m) throw new Error('the model printed no JSON');
     j = JSON.parse(m[0]);
   }
-  if (j && j.is_error) throw new Error('model returned an error');
+  if (j && j.is_error) throw new ModelError('model error: ' + reason(JSON.stringify([j.result, j.error, j.errors, j.subtype])));
   if (j && j.structured_output && typeof j.structured_output === 'object') return j.structured_output;
   if (j && typeof j.result === 'string') {
     const m = j.result.match(/\{[\s\S]*\}/);
@@ -53,13 +74,14 @@ export function extract(prompt, opts) {
       r = spawnSync('claude', args, { input: prompt, encoding: 'utf8', cwd, env: child, maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
     }
     if (r.error && r.error.code === 'ENOENT') throw new BinaryUnavailable(cmd ? 'the configured model command is unavailable' : 'the `claude` program is not on PATH');
-    if (r.error) throw new Error(`could not run the model (${r.error.code || 'unknown error'})`);
+    if (r.error) throw new ModelError(`could not run the model (${r.error.code || 'unknown error'})`);
     if (r.status !== 0) {
-      const detail = (r.stderr || r.stdout || '').slice(0, 300);
-      const hint = !cmd && /log ?in|auth|credential|api key|401/i.test(detail) ? ' (is `claude` logged in? run `claude` once and sign in)' : '';
-      throw new Error(`model exited ${r.status}${hint}`);
+      throw new ModelError(`model exited ${r.status ?? r.signal}: ${reason(r.stderr + '\n' + r.stdout)}`);
     }
-    try { return envelope(r.stdout); } catch { throw new Error('the model returned invalid structured output'); }
+    try { return envelope(r.stdout); } catch (error) {
+      if (error instanceof ModelError) throw error;
+      throw new ModelError('the model returned invalid structured output');
+    }
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

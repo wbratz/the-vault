@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,7 @@ test('lint exits 0 on the demo vault and 1 when there is an error', () => {
 });
 
 test('outside a vault: clear message, exit 2', () => {
-  const r = run(['search', 'x'], { cwd: fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-')), env: { ...process.env, THE_VAULT_HOME: fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-home-')) } });
+  const r = run(['search', 'x'], { cwd: fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nv-')), env: { ...process.env, THE_VAULT_HOME: fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nv-home-')) } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no vault\.yaml/);
 });
@@ -68,7 +69,7 @@ test('router hint names a command that works: node "<abs>" when vault is not on 
 });
 
 test('init --hooks installs for every project, in a temp HOME only; install --remove undoes it', () => {
-  const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-g-'));
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nv-g-'));
   const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
   const dir = path.join(tmp, 'v');
   const r = run(['init', dir, '--yes', '--hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp });
@@ -78,7 +79,7 @@ test('init --hooks installs for every project, in a temp HOME only; install --re
   assert.match(fs.readFileSync(g, 'utf8'), /hook session-start/);
   assert.equal(fs.existsSync(path.join(dir, '.claude', 'settings.json')), false, 'not duplicated in the vault');
   // a session from an unrelated folder finds the vault through the pointer
-  const elsewhere = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-else-'));
+  const elsewhere = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nv-else-'));
   const h = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { encoding: 'utf8', env, cwd: elsewhere, input: '{}' });
   assert.match(h.stdout, /the-vault router/);
   const rm = run(['install', '--remove'], { env, cwd: tmp });
@@ -87,7 +88,7 @@ test('init --hooks installs for every project, in a temp HOME only; install --re
 });
 
 test('init --local-hooks keeps the hooks inside the vault and leaves the home alone', () => {
-  const tmp = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'nv-l-'));
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nv-l-'));
   const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, THE_VAULT_HOME: path.join(tmp, '.tv'), VAULT_AUTO: 'off' };
   const dir = path.join(tmp, 'v');
   assert.equal(run(['init', dir, '--yes', '--local-hooks', '--no-git', '--bin', 'x'], { env, cwd: tmp }).status, 0);

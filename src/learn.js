@@ -165,10 +165,7 @@ export function saveState(root, state) {
 
 // --------------------------------------------------------------------------- discover
 
-/**
- * Sessions with turns not yet read, in-progress ones first, then newest first.
- * `only` (a session id or prefix) ignores settling and the default Claude floor. Explicit privacy settings still apply.
- */
+/** Hash only the bytes in a checkpoint, even if more turns have arrived. */
 function prefixDigest(file, bytes) {
   const fd = fs.openSync(file, 'r');
   const hash = createHash('sha256');
@@ -186,13 +183,22 @@ function prefixDigest(file, bytes) {
   }
 }
 
+/** Sessions with unread turns, in-progress ones first, then newest first. */
 export function dueSessions(root, config, state, { now = Date.now(), env = process.env, dir, only = null, skipped = {} } = {}) {
   const settleMs = config.session_knowledge.settle_hours * 3600000;
   const bump = (k) => (skipped[k] = (skipped[k] || 0) + 1);
   const out = [];
   const floor = only ? undefined : sinceFloor(root, config, { now });
-  for (const source of catalog(root, config, { now, env, dir, only, floor, diagnostic: bump })) {
+  // Skip before reading even the Claude header. Older checkpoints lack mtime or identity.
+  // The next append still verifies any saved digest before processing new lines.
+  const skipCompleted = (sid, source) => {
+    const st = state.sessions[sid];
+    return st?.status === 'done' && st.size === source.size &&
+      (!st.identity || st.identity === source.identity) && (st.mtime == null || st.mtime === source.mtime);
+  };
+  for (const source of catalog(root, config, { now, env, dir, only, floor, diagnostic: bump, purpose: 'learn', skipCompleted })) {
     const { file, sessionKey: sid, size, mtime, identity } = source;
+    if (source.host === 'codex' && skipCompleted(sid, source)) continue;
     const st = state.sessions[sid] || {};
     if (!only && now - mtime < settleMs) { bump('live'); continue; }
     const resuming = st.status === 'extracting';
@@ -204,8 +210,8 @@ export function dueSessions(root, config, state, { now = Date.now(), env = proce
         continue;
       }
       if (st.status === 'done' && priorSize === size) {
-        // Older Claude checkpoints lacked a digest. Establish one without replaying the old range.
-        if (!st.digest) state.sessions[sid] = { ...st, identity, digest: prefixDigest(file, size) };
+        // A timestamp-only change has just passed prefix verification.
+        st.mtime = mtime;
         continue;
       }
       const digest = resuming && st.digest ? st.digest : prefixDigest(file, resuming ? priorSize : size);
@@ -217,7 +223,7 @@ export function dueSessions(root, config, state, { now = Date.now(), env = proce
       const fresh = resuming ? turns.filter((t) => t.line >= st.from && t.line <= st.to) : turns.filter((t) => t.line > (st.read_to || 0));
       if (!fresh.length) {
         if (resuming) bump('checkpoint_conflict');
-        else state.sessions[sid] = { ...st, status: 'done', size, digest, identity };
+        else state.sessions[sid] = { ...st, status: 'done', size, digest, identity, mtime };
         continue;
       }
       out.push({ file, sid, scope: hasSecret(meta.repo) ? 'session' : meta.repo || 'session', turns: fresh,
@@ -562,7 +568,7 @@ function learn(root, config, opts) {
   const env = opts.env || process.env;
   const stamp = new Date(now).toISOString().slice(0, 10);
   const out = emptySummary();
-  if (sk.exclude || env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1') return { ...out, excluded: true };
+  if ((sk.exclude && !opts.only) || env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1') return { ...out, excluded: true };
   let budget = opts.maxCalls ?? sk.max_calls;
   const state = loadState(root);
   const skipped = {};
@@ -680,7 +686,7 @@ function learn(root, config, opts) {
     out.items += items.length;
     addDrops(dropped, st.dropped);
     state.sessions[d.sid] = {
-      status: 'done', file: d.file, scope: d.scope, read_to: st.to, size: st.start_size, digest: d.digest, identity: d.identity, files, parts: (st.parts || 0) + 1, updated: stamp,
+      status: 'done', file: d.file, scope: d.scope, read_to: st.to, size: st.start_size, digest: d.digest, identity: d.identity, mtime: d.source.mtime, files, parts: (st.parts || 0) + 1, updated: stamp,
       last_part: { from: st.from, to: st.to, chunks: chunks.length, items: items.length, dropped: st.dropped, superseded: st.superseded || [], written: st.written || [] },
     };
     out.sessions_done++;

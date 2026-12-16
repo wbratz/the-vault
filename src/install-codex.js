@@ -35,7 +35,7 @@ function ours(handler) {
   return handler.statusMessage === STATUS || /(?:^|[\s"'\\/])the-vault(?:\.js)?["']?$/.test(handler.command.slice(0, match.index));
 }
 
-function handlerFor(bin, arg, existing = { type: 'command', timeout: 30 }) {
+function handlerFor(bin, arg, existing = { type: 'command', timeout: 10 }) {
   const handler = { ...existing, command: bin + ' hook ' + arg + ' --host codex' };
   // Custom launchers can have any name. Keep them identifiable on reinstall and removal.
   if (!ours(handler)) handler.statusMessage = STATUS;

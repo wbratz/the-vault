@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseYaml } from './yaml.js';
 import { pointerFile } from './config.js';
-import { projectsDir, privateFile } from './recent.js';
+import { projectsDir } from './recent.js';
 import { scheduleStatus, lastTick, overdue } from './schedule.js';
 import { gitSyncSignal } from './gitsync.js';
 import { LOCK_FILE } from './lock.js';
-import { catalog, captureReady } from './hosts/index.js';
+import { catalog, captureReady, privateFiles } from './hosts/index.js';
 import { sessionsDir } from './hosts/codex.js';
 import { inspectCodexHooks, CODEX_HOOKS } from './install-codex.js';
 import { hasSecret } from './privacy.js';
@@ -168,31 +168,46 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
   const codexDir = sessionsDir({ ...env, CODEX_HOME: env.CODEX_HOME || path.join(home, '.codex') });
   add(fs.existsSync(codexDir) || !captureReady(config) ? 'ok' : 'warn', 'Codex transcripts', fs.existsSync(codexDir) ? 'sessions root exists' : 'sessions root missing');
   const capture = captureReady(config);
+  if (config.codex?.capture && !capture) {
+    add('fail', 'codex.repos', 'Codex hooks and capture are disabled. Provide a nonempty list of absolute project paths or ~/ paths.');
+  }
   const repos = Array.isArray(config?.codex?.repos) ? config.codex.repos.filter((r) => typeof r === 'string' && !hasSecret(r)) : [];
   add(config?.codex?.capture && !capture ? 'warn' : 'ok', 'Codex capture',
     (capture && !config.session_knowledge.exclude ? 'enabled' : 'disabled') + '; repository allowlist: ' + (repos.join(', ') || '(empty)') +
     '; headless: ' + (config?.codex?.include_headless === true ? 'opted in' : 'excluded') +
     '; activation: ' + (fs.existsSync(path.join(root, '.the-vault', 'codex-activated')) ? 'recorded' : 'pending'));
+  for (const key of ['skip', 'private', 'repos']) {
+    const list = config.session_knowledge[key] ?? [];
+    if (!Array.isArray(list) || list.some((s) => typeof s !== 'string' || !s.trim())) {
+      add('fail', 'session_knowledge.' + key, 'Expected a list of nonempty strings. Transcript processing is disabled.');
+    }
+  }
   add('ok', 'transcript privacy', 'off=' + (env.VAULT_OFF === '1') + ', recall=' + (env.VAULT_RECALL === 'off' ? 'off' : env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all') +
     ', served=' + (env.VAULT_SERVED === 'off' ? 'off' : 'on') + ', since=' + (config.session_knowledge.since || '(default floor)') +
-    ', skip paths=' + config.session_knowledge.skip.length + ', repository restrictions=' + config.session_knowledge.repos.length);
+    ', skip entries=' + (config.session_knowledge.skip?.length ?? 0) + ', repository restrictions=' + (config.session_knowledge.repos?.length ?? 0));
   let unsupported = 0;
+  const origins = new Set();
   catalog(root, config, { env: { ...env, VAULT_CODEX_SESSIONS_DIR: codexDir }, host: 'codex', purpose: 'diagnostic',
-    diagnostic: (code) => { if (code === 'unsupported_codex_schema') unsupported++; } });
+    diagnostic: (code, origin) => {
+      if (code === 'unsupported_codex_schema') unsupported++;
+      if (code === 'unknown_origin' && origins.size < 5) {
+        origins.add(typeof origin === 'string' && /^[\w .()-]{1,64}$/.test(origin) && !hasSecret(origin) ? origin : '(redacted)');
+      }
+    } });
   add(unsupported ? 'warn' : 'ok', 'Codex rollout schema', unsupported + ' unsupported metadata record(s)');
+  if (origins.size) add('warn', 'Codex origins', 'Skipped unrecognized sources or app clients: ' + [...origins].join(', '));
 
   // transcripts, private sessions
   const projects = projectsDir(env);
   if (fs.existsSync(projects)) add('ok', 'transcripts', projects);
   else add('warn', 'transcripts', `${projects} does not exist: session knowledge and recall have nothing to read`);
-  const priv = privateFile(env);
-  if (!fs.existsSync(priv)) add('ok', 'private sessions', `no private list (${priv}); configured source policy still applies`);
-  else {
+  for (const priv of privateFiles(env)) {
     try {
       fs.readFileSync(priv, 'utf8');
       add('ok', 'private sessions', priv);
     } catch (e) {
-      add('warn', 'private sessions', `${priv} is not readable: ${e.code || e.message}`);
+      if (e.code === 'ENOENT') add('ok', 'private sessions', 'optional list absent (' + priv + ')');
+      else add('warn', 'private sessions', `${priv} is not readable: ${e.code || e.message}`);
     }
   }
 

@@ -82,6 +82,8 @@ export function metadata(file) {
     return {
       host: 'codex', sessionId: p.id, sessionKey: keyFor(p.id), cwd: p.cwd, repo: path.basename(p.cwd),
       branch: typeof p.git?.branch === 'string' ? p.git.branch : null, source, ts: p.timestamp,
+      unknownOrigin: !interactive && !headless && !worker && !teammate
+        ? (source === 'appServer' ? origin : source) || '(missing)' : null,
       interactive: interactive && !worker, headless: headless && !worker, teammate, forked: !!(p.forked_from_id || p.parent_thread_id || p.parent_session_id || p.forked_from_thread_id || p.attached_thread || p.history_base || p.forked_from_ordinal_exclusive != null),
     };
   } finally {

@@ -10,7 +10,7 @@ Use `the-vault install --host codex --remove` in the project to remove its entri
 
 ## Enable transcript capture
 
-Add an explicit project path allowlist to `vault.yaml`. Use absolute paths or paths starting with `~/`. A relative entry disables Codex capture because its meaning changes across projects.
+Add an explicit project path allowlist to `vault.yaml`. Use absolute paths or paths starting with `~/`. With capture enabled, an invalid allowlist disables both Codex hooks and capture. Run `the-vault doctor` to check paths and unrecognized clients.
 
 ```yaml
 codex:
@@ -21,7 +21,15 @@ codex:
 
 Run `the-vault learn --dry-run` after opting in, before starting the first session you want to capture. The first learning, recall, or installation operation with a valid opt-in records the machine-local cutoff in `.the-vault/codex-activated`. Only sessions created after activation are eligible, including for manual learning. Existing sessions do not backfill. Hook installation alone grants no transcript capture. With capture disabled, eligible project hooks can still deliver wiki rules and routing context.
 
-The source root is `$CODEX_HOME/sessions`; `VAULT_CODEX_SESSIONS_DIR` overrides it. Sessions must also satisfy `session_knowledge.repos`, `session_knowledge.skip`, an explicit `since`, and the private-session file. Use `VAULT_PRIVATE_SESSIONS` to select the file. An unqualified native ID excludes both hosts. `claude:<id>` or `codex:<id>` excludes one host. Exclusion prevents future processing. Previously integrated pages and Git history remain until separately reviewed and removed.
+The source root is `$CODEX_HOME/sessions`. Override it with `VAULT_CODEX_SESSIONS_DIR`. Sessions must also satisfy `session_knowledge.repos`, `session_knowledge.skip`, an explicit `since`, and the private-session settings.
+
+## Private sessions
+
+List one ID per line in `~/.config/the-vault/private-sessions.txt` or `$THE_VAULT_HOME/private-sessions.txt` when configured. The existing `~/.claude/private-sessions.txt` or `$CLAUDE_CONFIG_DIR/private-sessions.txt` is read alongside it. Setting `VAULT_PRIVATE_SESSIONS` replaces both file locations. Use a bare ID to exclude both hosts or `claude:<id>` and `codex:<id>` for a single host. The optional `session_knowledge.private` list adds IDs to the exclusions. Prefer a local file if the vault config is shared.
+
+Private Claude sessions retain the router, rules and triggers. Recall and transcript-based Stop summaries stay off in those sessions. Private Codex sessions receive no hooks. An unreadable private list blocks transcript access and session note integration. Already published pages and Git history require separate removal.
+
+Capture settings govern future transcript reads. An extracted note remains eligible for integration after its rollout disappears or a capture allowlist changes. Integration checks the current private IDs and verifies Codex note identity against the filename and provenance header. Use `integrate.exclude` to pause automatic integration.
 
 `VAULT_OFF=1` disables hooks and transcript processing. `VAULT_RECALL=off` disables recall. `VAULT_RECALL_SCOPE=repo` limits recall to the active working directory. `VAULT_SERVED=off` disables Stop summaries. Recognized credential patterns filter source records and snippets before recall, extraction, and correction mining. The patterns cannot detect every secret.
 

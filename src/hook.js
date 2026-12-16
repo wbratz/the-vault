@@ -7,7 +7,7 @@ import { projectsDir, kindOf } from './hosts/claude.js';
 import { recordDelivery, turnDelivery, withDeliveryLock } from './delivery.js';
 import { hasSecret } from './privacy.js';
 import { vaultCommand } from './cmd.js';
-import { recallContext } from './recall.js';
+import { matches, recallContext } from './recall.js';
 import { kickCatchUp, lastTick } from './schedule.js';
 import { servedThisTurn, formatServed } from './served.js';
 import { rulesForPrompt, rulesForCommand, resetShown } from './rules.js';
@@ -46,6 +46,7 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
         // A summary write cannot discard a hook response whose trigger state was committed.
       }
     };
+    const serialized = (fn) => codex ? withDeliveryLock(ledger, fn) : fn();
     const dispatch = () => {
       if (event === 'session-start') {
         const cmd = env.VAULT_CMD || vaultCommand();
@@ -55,9 +56,12 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
         if (env.VAULT_AUTO !== 'off') kickCatchUp(root, cmd, { env, config });
         const t = lastTick(root);
         if (t && t.ok === false) extra = `\n\n⚠ the-vault: the last automatic run had failures (${t.summary}). See log.md, or run \`${cmd} doctor\`.`;
-        if (input.source === 'compact') resetShown(input, env); // a compacted session lost the rules it was shown
-        record('router context');
-        return out('SessionStart', renderRouter(root, config, cmd, env, input.cwd || process.cwd()) + extra);
+        const router = renderRouter(root, config, cmd, env, input.cwd || process.cwd());
+        serialized(() => {
+          if (input.source === 'compact') resetShown(input, env);
+          record('router context');
+        });
+        return out('SessionStart', router + extra);
       }
       if (event === 'pre-tool-use') {
         const gate = routeGate(input, root, config, env);
@@ -80,9 +84,13 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
       }
       if (event === 'user-prompt-submit') {
         if (hasSecret(input.prompt)) return none;
-        const rule = rulesForPrompt(input, root, config, env);
-        const recall = recallContext(input, env, root, config);
-        record(rule && 'standing rules', recall && 'recent-session recall');
+        const ids = matches(input.prompt) && privateIds(env, config);
+        const recall = ids && !privateId(ids, host, input.nativeSessionId) && recallContext(input, env, root, config);
+        const rule = serialized(() => {
+          const guidance = rulesForPrompt(input, root, config, env);
+          record(guidance && 'standing rules', recall && 'recent-session recall');
+          return guidance;
+        });
         const parts = [rule, recall].filter(Boolean);
         return parts.length ? out('UserPromptSubmit', parts.join('\n\n')) : none;
       }
@@ -103,7 +111,8 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
       }
       return { stdout: '', stderr: `the-vault: unknown hook event "${event}"\n` };
     };
-    return codex ? withDeliveryLock(ledger, dispatch) : dispatch();
+    // Router rendering, catch-up dispatch and transcript discovery do not touch turn state.
+    return event === 'session-start' || event === 'user-prompt-submit' ? dispatch() : serialized(dispatch);
   } catch {
     return { ...none, stderr: 'the-vault: hook failed open\n' };
   }

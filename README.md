@@ -63,7 +63,7 @@ Say "remember that staging uses port 5433" in any session and it is filed. Ask f
 
 ## Try it
 
-Requires Node 20 or newer and has no runtime dependencies. Claude Code is the default host. This release candidate also supports [Codex](#codex).
+Requires Node 20 or newer and has no runtime dependencies. Claude Code is the default host. This release candidate includes experimental [Codex support](#codex).
 
 ### Claude Code
 
@@ -146,7 +146,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 
 ## Safe to leave running
 
-- **Scoped.** Automatic learning reads only sessions from the day it was installed on, or after `session_knowledge.since`. Older history is never touched. Limit it to some projects with `session_knowledge: {repos: [...]}`; list a session id in `private-sessions.txt` to keep it out.
+- **Scoped.** Automatic learning uses the first-run date or `session_knowledge.since`. Codex also requires activation. Limit projects with `session_knowledge.repos` and keep private IDs in `~/.config/the-vault/private-sessions.txt`. The existing Claude list still applies.
 - **Quote-checked.** The model proposes; code verifies. A fact whose quote isn't in the transcript is dropped.
 - **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
 - **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
@@ -156,7 +156,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 ## Honest limits
 
 - **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Claude Code also uses PostToolUseFailure. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
-- **CI runs on macOS and Linux** with Node 20, 22 and 24. Windows has focused local checks only.
+- **CI runs on macOS and Linux** with Node 20, 22 and 24, and Windows with Node 22.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
 - **Edit and command rules arrive with the result.** A rule for an edit or a command reaches the agent after the call ran, unless its trigger uses `deliver="before"`. A standing rule for a command cannot stop it.
@@ -169,7 +169,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 
 ## Status
 
-v0.7.0-rc.1 adds Codex support. Live patch denial and end-to-end learning still need verification. See the [implementation report](docs/v007-implementation-report.md).
+v0.7.0-rc.1 includes experimental Codex support. Live patch denial and end-to-end learning still need verification. See the [changelog](CHANGELOG.md) for Claude compatibility changes and the [implementation report](docs/v007-implementation-report.md) for test results.
 
 ## Related
 

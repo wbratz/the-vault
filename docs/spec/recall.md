@@ -28,7 +28,7 @@ Narrow on purpose: a broad pattern would put the list in front of the model on o
 
 This reads your other sessions' prompts and last replies into the current one, and the current transcript keeps them. Three controls:
 
-- **`private-sessions.txt`**: list a session id (one per line, `#` comments) in `~/.claude/private-sessions.txt`, or the file named by `VAULT_PRIVATE_SESSIONS`, and it is never shown. List it before asking from another session; a summary shown earlier is already copied into the asker's transcript.
+- **Private sessions.** Put one ID per line in `~/.config/the-vault/private-sessions.txt`. The existing Claude list is also read. See [Agent hosts](hosts.md) for overrides. List a session before asking from another session because earlier summaries may already be in the other transcript.
 - **`VAULT_RECALL_SCOPE=repo`** limits the hook to sessions from the current directory.
 - **`VAULT_RECALL=off`** turns recall off. The same hook still shows standing rules (`VAULT_RULES=off` stops those). `VAULT_OFF=1` turns every hook off.
 
@@ -44,3 +44,5 @@ Storing what a session learned: see [learn.md](learn.md). Recall is episodic and
 ## Mixed-host recall
 
 Eligible Claude and opted-in Codex sessions share one newest-user-prompt ordering. Results identify their host. The current session is excluded by its host and native ID. The same private-session settings apply to CLI recall and automatic recall. [Agent hosts](hosts.md)
+
+Both hosts respect explicit `session_knowledge.repos`, `skip`, `since` and `exclude` settings during recall. This prevents a cross-host prompt from surfacing sessions outside the configured scope. The automatic learning first-run date does not restrict Claude recall.

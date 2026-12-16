@@ -11,7 +11,7 @@ import { metadata, patchTargets } from '../src/hosts/codex.js';
 import { readSession, toolUses } from '../src/transcripts.js';
 import { recent, render } from '../src/recent.js';
 import { runHook } from '../src/hook.js';
-import { runLearn, loadState } from '../src/learn.js';
+import { runLearn, loadState, renderFile } from '../src/learn.js';
 import { runIntegrate } from '../src/integrate.js';
 import { appendPending, drainLessons, mineLessons, sessionLessonLine } from '../src/lessons.js';
 import { addRule } from '../src/rules.js';
@@ -380,8 +380,9 @@ test('Codex capture requires a stable allowlist and honors qualified and shared 
   s.config.codex.repos = [path.relative(process.cwd(), s.cwd)];
   assert.deepEqual(sessions(), ['claude']);
   s.config.codex.repos = [s.cwd];
-  s.config.session_knowledge.skip = ['codex:' + ID];
+  s.config.session_knowledge.private = ['codex:' + ID];
   assert.deepEqual(sessions(), ['claude']);
+  s.config.session_knowledge.private = [];
   s.config.session_knowledge.skip = [ID];
   assert.deepEqual(sessions(), []);
 });
@@ -389,7 +390,8 @@ test('Codex capture requires a stable allowlist and honors qualified and shared 
 test('manual integration checks private sessions even through alternate paths', () => {
   const name = 'session-codex-' + ID + '-knowledge.md';
   const rel = 'raw/session-knowledge/' + name;
-  const s = setup({ [rel]: 'Private fixture' });
+  const s = setup({ [rel]: renderFile({ sid: 'codex-' + ID, scope: 'test', rel: 'codex://' + ID,
+    host: 'codex', nativeId: ID, first: 1, last: 4, chunks: 1, firstTs: '', lastTs: '', items: [], stamp: '2026-12-09' }) });
   rollout(s);
   const options = { env: s.env, dryRun: true };
   assert.equal(runIntegrate(s.root, s.config, { ...options, only: rel }).due, 1);
@@ -397,6 +399,111 @@ test('manual integration checks private sessions even through alternate paths', 
   for (const only of [rel, path.resolve(s.root, rel), 'raw/./session-knowledge/' + name, path.normalize(rel)]) {
     assert.equal(runIntegrate(s.root, s.config, { ...options, only }).due, 0);
   }
+});
+
+test('a finished Claude transcript is never opened on replay, but a changed prefix is refused on append', (t) => {
+  const s = setup();
+  const file = claude(s);
+  fs.utimesSync(file, new Date(START), new Date(START));
+  const opts = { env: s.env, now: NOW, runner: () => ({ items: [] }) };
+  assert.equal(runLearn(s.root, s.config, opts).calls, 1);
+  let opens = 0;
+  const open = fs.openSync;
+  t.mock.method(fs, 'openSync', (name, ...args) => {
+    if (path.basename(String(name)) === ID + '.jsonl') opens++;
+    return open(name, ...args);
+  });
+  assert.equal(runLearn(s.root, s.config, opts).calls, 0);
+  assert.equal(opens, 0);
+  const original = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, original.replace('sandbox', 'changed') + original);
+  const result = runLearn(s.root, s.config, { ...opts, only: ID });
+  assert.equal(result.calls, 0);
+  assert.equal(result.skipped.checkpoint_conflict, 1);
+});
+
+test('private or malformed transcript settings preserve Claude guidance, but never inject recall', () => {
+  const s = setup();
+  claude(s);
+  fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, 'claude:active-thread');
+  const start = () => context(hook(s, 'session-start', {}, 'claude'));
+  const recall = () => hook(s, 'user-prompt-submit', { prompt: 'What did we just discuss?' }, 'claude');
+  assert.match(start(), /the-vault router/);
+  assert.deepEqual(recall(), {});
+  fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, '');
+  fs.appendFileSync(path.join(s.root, 'vault.yaml'), 'session_knowledge:\n  skip: invalid\n');
+  assert.match(start(), /the-vault router/);
+  assert.deepEqual(recall(), {});
+});
+
+test('manual Claude learning overrides automatic exclude and since, but never privacy or Codex activation', () => {
+  const s = setup();
+  claude(s);
+  rollout(s);
+  Object.assign(s.config.session_knowledge, { exclude: true, since: '2099-01-01' });
+  const opts = { env: s.env, dryRun: true };
+  assert.equal(runLearn(s.root, s.config, opts).excluded, true);
+  assert.deepEqual(runLearn(s.root, s.config, { ...opts, only: ID }).due_list.map((x) => x.sid), [ID]);
+  s.config.session_knowledge.private = [ID];
+  assert.equal(runLearn(s.root, s.config, { ...opts, only: ID }).due, 0);
+});
+
+test('recall combines host-neutral and legacy exclusions and respects explicit Claude scope', () => {
+  const s = setup();
+  claude(s);
+  rollout(s);
+  const env = { ...s.env, CLAUDE_CONFIG_DIR: path.join(s.root, 'claude-config') };
+  delete env.VAULT_PRIVATE_SESSIONS;
+  const ids = () => recent({ ...s, env }).map((row) => row.host);
+  fs.mkdirSync(env.THE_VAULT_HOME, { recursive: true });
+  fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
+  fs.writeFileSync(path.join(env.THE_VAULT_HOME, 'private-sessions.txt'), 'codex:' + ID);
+  assert.deepEqual(ids(), ['claude']);
+  s.config.session_knowledge.repos = [path.join(s.cwd, 'other')];
+  assert.deepEqual(ids(), []);
+  s.config.session_knowledge.repos = [];
+  fs.writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'private-sessions.txt'), 'claude:' + ID);
+  assert.deepEqual(ids(), []);
+  env.VAULT_PRIVATE_SESSIONS = s.env.VAULT_PRIVATE_SESSIONS;
+  assert.deepEqual(ids(), ['claude', 'codex']);
+});
+
+test('Codex notes survive rollout deletion and capture changes, but still honor privacy and provenance', () => {
+  const s = setup();
+  const file = rollout(s);
+  const item = { kind: 'decision', statement: 'Keep retries at five.', why: 'A sixth request overloads the service.',
+    applies_to: ['retries'], said_by: 'user', quote: decision };
+  const [rel] = runLearn(s.root, s.config, { env: s.env, now: NOW, runner: () => ({ items: [item] }) }).files;
+  fs.unlinkSync(file);
+  s.config.codex.repos = [];
+  s.config.session_knowledge.exclude = true;
+  const dry = () => runIntegrate(s.root, s.config, { env: s.env, dryRun: true });
+  assert.equal(dry().due, 1);
+  fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, 'codex:' + ID);
+  assert.equal(dry().due, 0);
+  fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, '');
+  const raw = path.join(s.root, rel);
+  const text = fs.readFileSync(raw, 'utf8');
+  fs.writeFileSync(raw, text.replace('Native session: ' + ID, 'Native session: different'));
+  assert.match(dry().errors[0], /inconsistent Codex provenance/);
+  assert.equal(dry().due, 0);
+  fs.writeFileSync(raw, text);
+  const lessons = [];
+  const result = runIntegrate(s.root, s.config, { env: s.env, onLesson: (x) => lessons.push(x),
+    runner: () => ({ tags: [{ n: 1, for_assistant: true }] }) });
+  assert.deepEqual(result.sources_done, [rel]);
+  assert.equal(lessons[0].source, rel);
+});
+
+test('doctor explains invalid capture configuration and identifies unsupported app clients', () => {
+  const s = setup();
+  rollout(s, 'unknown', { source: 'appServer', originator: 'new-client' });
+  rollout(s, 'hidden', { source: 'appServer', originator: canary });
+  s.config.codex.repos = ['.'];
+  const f = doctor(s.root, s.config, { env: s.env, project: s.cwd, run: () => ({ status: 1 }) });
+  assert.match(f.find((x) => x.name === 'codex.repos').message, /hooks and capture are disabled/);
+  assert.match(f.find((x) => x.name === 'Codex origins').message, /new-client/);
+  assert.ok(!JSON.stringify(f).includes(canary));
 });
 
 test('custom Codex launchers can be reinstalled and removed without touching similar commands', () => {

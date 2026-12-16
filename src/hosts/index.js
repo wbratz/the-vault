@@ -39,12 +39,23 @@ export function privateId(ids, host, id) {
   return ids.has(id) || ids.has(host + ':' + id) || ids.has(host + '://' + id) || (host === 'codex' && ids.has(codex.keyFor(id)));
 }
 
+export function privateFiles(env = process.env) {
+  if (env.VAULT_PRIVATE_SESSIONS) return [env.VAULT_PRIVATE_SESSIONS];
+  const home = env.THE_VAULT_HOME || path.join(os.homedir(), '.config', 'the-vault');
+  return [path.join(home, 'private-sessions.txt'), claude.privateFile(env)];
+}
+
 export function privateIds(env, config) {
   try {
-    const ids = claude.readPrivate(claude.privateFile(env));
-    const skip = config?.session_knowledge?.skip ?? [];
-    if (!validList(skip)) return null;
-    for (const entry of skip) ids.add(entry);
+    const ids = new Set();
+    for (const file of privateFiles(env)) {
+      for (const id of claude.readPrivate(file)) ids.add(id);
+    }
+    // Older documentation allowed IDs in skip. Never silently re-enable a previously excluded session.
+    for (const list of [config?.session_knowledge?.private ?? [], config?.session_knowledge?.skip ?? []]) {
+      if (!validList(list)) return null;
+      for (const id of list) ids.add(id);
+    }
     return ids;
   } catch {
     return null;
@@ -60,7 +71,7 @@ export function repoAllowed(host, cwd, config) {
   const allowed = sk.repos ?? [];
   const skipped = sk.skip ?? [];
   const codexRepos = config?.codex?.repos ?? [];
-  if (![allowed, skipped, codexRepos].every(validList)) return false;
+  if (![allowed, skipped].every(validList) || (host === 'codex' && !validList(codexRepos))) return false;
   if (skipped.some((r) => within(cwd, r))) return false;
   if (allowed.length && !allowed.some((r) => within(cwd, r))) return false;
   return host !== 'codex' || !codexRepos.length || codexRepos.some((r) => within(cwd, r));
@@ -78,8 +89,10 @@ export function activation(root, config, now = Date.now()) {
   if (!root || !captureReady(config)) return null;
   const file = path.join(root, '.the-vault', 'codex-activated');
   try {
-    stateDir(root);
-    fs.writeFileSync(file, new Date(now).toISOString() + '\n', { flag: 'wx' });
+    if (!fs.existsSync(file)) {
+      stateDir(root);
+      fs.writeFileSync(file, new Date(now).toISOString() + '\n', { flag: 'wx' });
+    }
   } catch (e) {
     if (e.code !== 'EEXIST') return null;
   }
@@ -105,9 +118,10 @@ function sinceAllowed(source, config, floor) {
 }
 
 export function hookAllowed(input, root, config, env) {
+  // Claude guidance does not need transcript access. Recall and Stop check privacy separately.
+  if (input.host === 'claude') return true;
   const ids = privateIds(env, config);
   if (!ids || hasSecret(input.nativeSessionId) || privateId(ids, input.host, input.nativeSessionId)) return false;
-  if (input.host === 'claude') return true; // Existing Claude rule delivery applies even when capture is off.
   if (!repoAllowed('codex', input.cwd, config) || input.source === 'fork' || input.agent_id || input.agent_type) return false;
   if (input.toolCwd !== input.cwd && !repoAllowed('codex', input.toolCwd, config)) return false;
   if (config.session_knowledge.exclude || (config.codex?.capture && !captureReady(config))) return false;
@@ -126,10 +140,12 @@ export function hookAllowed(input, root, config, env) {
 /** Discover eligible source descriptors using bounded metadata reads before any conversation reads. */
 export function catalog(root, config, opts = {}) {
   const { env = process.env, now = Date.now(), minMtime = 0, floor, only, purpose, diagnostic = () => {} } = opts;
-  if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1' || (purpose === 'recall' && env.VAULT_RECALL === 'off') || (config?.session_knowledge?.exclude && purpose !== 'diagnostic')) return [];
+  const manual = purpose === 'learn' && !!only;
+  const excluded = config?.session_knowledge?.exclude && purpose !== 'diagnostic';
+  if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1' || (purpose === 'recall' && env.VAULT_RECALL === 'off') || (excluded && !manual)) return [];
   const ids = privateIds(env, config);
   if (!ids) return [];
-  const cutoff = purpose === 'diagnostic' ? null : activation(root, config, now);
+  const cutoff = purpose === 'diagnostic' || excluded ? null : activation(root, config, now);
   const dirs = { claude: opts.dir || claude.projectsDir(env), codex: codex.sessionsDir(env) };
   const candidates = [];
   if (opts.file) {
@@ -141,7 +157,7 @@ export function catalog(root, config, opts = {}) {
       if (real) candidates.push({ ...real, host, native: path.basename(opts.file, '.jsonl') });
     }
   } else {
-    const transcripts = opts.host === 'codex' ? [] : claude.listTranscripts(dirs.claude);
+    const transcripts = opts.host === 'codex' ? [] : claude.listTranscripts(dirs.claude, opts.skipCompleted);
     for (const [id, file, mtime] of transcripts) {
       if (/^rollout-/.test(id) || mtime < minMtime || (only && !id.startsWith(only) && !('claude:' + id).startsWith(only))) continue;
       const real = realFile(file, dirs.claude);
@@ -174,13 +190,17 @@ export function catalog(root, config, opts = {}) {
       }
       const s = { ...c, ...meta };
       if (privateId(ids, s.host, s.sessionId)) { diagnostic('private'); continue; }
-      if (purpose === 'diagnostic') continue;
+      if (purpose === 'diagnostic') {
+        if (s.unknownOrigin) diagnostic('unknown_origin', s.unknownOrigin);
+        continue;
+      }
       if (hasSecret([s.sessionId, s.cwd])) continue;
       if (only && ![s.sessionId, s.sessionKey, s.host + ':' + s.sessionId].some((id) => id.startsWith(only))) continue;
       if (opts.exclude && (opts.excludeHost || 'claude') === s.host && (opts.exclude === s.sessionId || opts.exclude === s.sessionKey)) continue;
       if (!allows(s, config)) { diagnostic(s.teammate ? 'teammate' : s.forked ? 'fork' : 'headless'); continue; }
       if (!repoAllowed(s.host, s.cwd, config)) { diagnostic('excluded_repo'); continue; }
-      if (!sinceAllowed(s, config, floor) || (s.host === 'codex' && Date.parse(s.ts) < cutoff)) { diagnostic('before_since'); continue; }
+      const ignoreSince = manual && s.host === 'claude';
+      if ((!ignoreSince && !sinceAllowed(s, config, floor)) || (s.host === 'codex' && Date.parse(s.ts) < cutoff)) { diagnostic('before_since'); continue; }
       if (s.size > codex.MAX_FILE_BYTES) { diagnostic('oversized'); continue; }
       // Read the verified real file, but retain the configured Claude root in durable queue keys.
       // On macOS /var resolves to /private/var, even when the transcript later disappears.

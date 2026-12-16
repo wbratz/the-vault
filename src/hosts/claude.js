@@ -131,7 +131,7 @@ export function toolUses(file) {
 }
 
 /** All transcript files as `[sessionId, path, mtimeMs]`. */
-export function listTranscripts(dir) {
+export function listTranscripts(dir, skipCompleted) {
   const out = [];
   let dirs = [];
   try {
@@ -150,7 +150,10 @@ export function listTranscripts(dir) {
       if (!n.endsWith('.jsonl')) continue;
       const p = path.join(dir, d, n);
       try {
-        out.push([n.slice(0, -6), p, fs.statSync(p).mtimeMs]);
+        const stat = fs.statSync(p);
+        const id = n.slice(0, -6);
+        if (skipCompleted?.(id, { size: stat.size, mtime: stat.mtimeMs, identity: stat.dev + ':' + stat.ino })) continue;
+        out.push([id, p, stat.mtimeMs]);
       } catch {
         /* vanished */
       }

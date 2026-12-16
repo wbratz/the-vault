@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { walk, rel } from './config.js';
-import { extract, listSchema, BinaryUnavailable } from './llm.js';
+import { extract, listSchema, BinaryUnavailable, ModelError } from './llm.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { privateId, privateIds, within } from './hosts/index.js';
 import { projectsDir } from './hosts/claude.js';
@@ -129,9 +129,12 @@ function correctionKey(body) {
   const redirect = REDIRECT_RE.exec(body);
   const knowledge = SESSION_RE.exec(body);
   const g = (redirect || knowledge)?.groups;
-  if (!g || !g.source.startsWith('codex://')) return null;
+  if (!g) return null;
+  const id = /^session-codex-([\w-]+)-knowledge(?:-\d+)?\.md$/.exec(path.basename(g.source))?.[1];
+  const source = id ? 'codex://' + id : g.source;
+  if (!source.startsWith('codex://')) return null;
   const text = (g.quote || g.rule).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  return g.source + '#line=' + (g.turn || g.line) + ' ' + text;
+  return source + '#line=' + (g.turn || g.line) + ' ' + text;
 }
 
 const queueFile = (root, config) => path.join(root, config.dirs.lessons, 'pending.md');
@@ -580,7 +583,7 @@ export function drainLessons(root, config, opts = {}) {
     try {
       out = extract(buildPrompt(batch, ctx, pages, titles), { schema: VERDICT_SCHEMA, decides: true, runner: opts.runner, env });
     } catch (ex) {
-      res.errors.push(ex instanceof BinaryUnavailable || /^model exited \d+$/.test(ex.message) ? ex.message : 'lesson model call failed');
+      res.errors.push(ex instanceof ModelError || /^model exited \d+$/.test(ex.message) ? ex.message : 'lesson model call failed');
       if (ex instanceof BinaryUnavailable) break;
       continue; // the batch stays pending
     }
