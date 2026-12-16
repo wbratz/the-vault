@@ -338,11 +338,16 @@ export function runIntegrate(root, config, opts = {}) {
   const state = loadState(root);
   let due;
   if (opts.only) {
+    const inside = (base, file) => {
+      const rel = relTo(base, file);
+      if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) throw new Error(`not inside the vault: ${opts.only}`);
+      return rel;
+    };
     const abs = path.resolve(root, opts.only);
+    inside(root, abs);
     if (!fs.existsSync(abs)) throw new Error(`no such file: ${opts.only}`);
     // Match the same canonical key as discovery, including for Windows paths and symlink aliases.
-    const r = relTo(fs.realpathSync(root), fs.realpathSync(abs));
-    if (r === '..' || r.startsWith('../') || path.isAbsolute(r)) throw new Error(`not inside the vault: ${opts.only}`);
+    const r = inside(fs.realpathSync(root), fs.realpathSync(abs));
     const eligible = sourceFilter(root, config, env, privateIds(env, config));
     due = eligible(r) ? [[r, stamp]] : [];
   } else due = dueSources(root, config, state, { env });

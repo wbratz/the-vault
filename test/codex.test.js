@@ -282,7 +282,7 @@ test('A25, A29–A33, A35–A36: filtered source evidence becomes a shared decis
   assert.match(raw, /transcript line 4/);
   assert.ok(!raw.includes(canary));
   assert.doesNotMatch(JSON.stringify(loadState(s.root)), new RegExp(canary));
-  assert.equal(resolveSource('codex://' + ID, s.root, s.config, { env: s.env, now: NOW }).file, f);
+  assert.equal(resolveSource('codex://' + ID, s.root, s.config, { env: s.env, now: NOW }).file, fs.realpathSync(f));
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[3]).payload.message, decision);
   assert.equal(fs.readFileSync(path.join(s.root, 'raw/session-knowledge/session-legacy-knowledge.md'), 'utf8'), legacy);
   assert.ok(!render(recent({ ...s, now: NOW })).includes(canary));

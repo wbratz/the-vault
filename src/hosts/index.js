@@ -182,7 +182,11 @@ export function catalog(root, config, opts = {}) {
       if (!repoAllowed(s.host, s.cwd, config)) { diagnostic('excluded_repo'); continue; }
       if (!sinceAllowed(s, config, floor) || (s.host === 'codex' && Date.parse(s.ts) < cutoff)) { diagnostic('before_since'); continue; }
       if (s.size > codex.MAX_FILE_BYTES) { diagnostic('oversized'); continue; }
-      out.push({ ...s, source: s.host === 'codex' ? codex.sourceFor(s.sessionId) : s.file });
+      // Read the verified real file, but retain the configured Claude root in durable queue keys.
+      // On macOS /var resolves to /private/var, even when the transcript later disappears.
+      const source = s.host === 'codex' ? codex.sourceFor(s.sessionId) :
+        path.join(dirs.claude, path.relative(fs.realpathSync(dirs.claude), s.file));
+      out.push({ ...s, source });
     } catch {
       diagnostic('unreadable');
     }

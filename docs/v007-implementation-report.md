@@ -16,7 +16,7 @@ The release candidate started at v0.6.0 (`3863492`) and incorporates `main` thro
 | Build | Runtime | Test results | Syntax checks |
 | --- | --- | --- | --- |
 | v0.6.0 | Node 22.23.5 on Linux | 219 passed | 62 passed |
-| v0.7.0-rc.1 | Node 22.24.0 and Git 2.49.1 on Linux | 235 passed | 69 passed |
+| v0.7.0-rc.1 | Node 22.24.0 and Git 2.49.1 on Linux | 236 passed | 69 passed |
 
 The demo vault passed lint and returned its retry policy in search. Focused Windows checks covered hook concurrency and Codex 0.174.0 rollouts. The test runner isolates both `USERPROFILE` and `HOME`. Session-start tests disable automatic catch-up in their custom environments to prevent detached test processes.
 

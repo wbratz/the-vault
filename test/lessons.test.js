@@ -148,6 +148,20 @@ test('mineLessons: a path with spaces round-trips through the queue', () => {
   assert.equal(e.source, f);
 });
 
+test('Claude queue keys preserve the configured projects path when its root is a symlink', () => {
+  const { root, config } = setup();
+  const actual = tmp();
+  const alias = path.join(root, 'projects');
+  fs.symlinkSync(actual, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const file = transcript(actual, 'aliased', [['user', 'task'], ['user', "that's wrong"]]);
+  const env = { ...privateEnv([]), VAULT_PROJECTS_DIR: alias };
+  const options = { files: [file], now: NOW, env };
+  assert.equal(mineLessons(root, config, options).added, 1);
+  const source = readQueue(root, config).entries[0].source;
+  assert.equal(source, path.join(alias, path.basename(file)));
+  assert.equal(mineLessons(root, config, { ...options, files: [source] }).added, 0);
+});
+
 test('addManualLesson queues a manual-lesson line and logs it', () => {
   const { root, config } = setup();
   const l = addManualLesson(root, config, { rule: 'Run the tests before saying done.', happened: 'Said done with a red suite. (knowledge gap)', scope: 'billing', sid: 'eeeeeeee-5555-6666', now: NOW });
