@@ -363,6 +363,56 @@ test('A21, A42: correction evidence is queued once and stops reaching lesson jud
   assert.equal(drainLessons(s.root, s.config, { ...opts, runner: () => { throw Error('private prompt sent'); } }).batches, 0);
 });
 
+test('unified exec transcripts use cmd and still filter credentials', () => {
+  const s = setup();
+  const exec = (cmd) => JSON.stringify({ type: 'response_item', payload: {
+    type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd }),
+  } });
+  const file = rollout(s, ID, {}, [exec('echo ok'), exec('echo ' + canary)]);
+  assert.deepEqual(toolUses(file, metadata(file)).map(([line, name, args]) => [line, name, args.command]), [[12, 'Bash', 'echo ok']]);
+});
+
+test('Codex capture requires a stable allowlist and honors qualified and shared skip IDs', () => {
+  const s = setup();
+  rollout(s);
+  claude(s);
+  const sessions = () => catalog(s.root, s.config, { env: s.env }).map((x) => x.host);
+  s.config.codex.repos = [path.relative(process.cwd(), s.cwd)];
+  assert.deepEqual(sessions(), ['claude']);
+  s.config.codex.repos = [s.cwd];
+  s.config.session_knowledge.skip = ['codex:' + ID];
+  assert.deepEqual(sessions(), ['claude']);
+  s.config.session_knowledge.skip = [ID];
+  assert.deepEqual(sessions(), []);
+});
+
+test('manual integration checks private sessions even through alternate paths', () => {
+  const name = 'session-codex-' + ID + '-knowledge.md';
+  const rel = 'raw/session-knowledge/' + name;
+  const s = setup({ [rel]: 'Private fixture' });
+  rollout(s);
+  const options = { env: s.env, dryRun: true };
+  assert.equal(runIntegrate(s.root, s.config, { ...options, only: rel }).due, 1);
+  fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, 'codex:' + ID);
+  for (const only of [rel, path.resolve(s.root, rel), 'raw/./session-knowledge/' + name, path.normalize(rel)]) {
+    assert.equal(runIntegrate(s.root, s.config, { ...options, only }).due, 0);
+  }
+});
+
+test('custom Codex launchers can be reinstalled and removed without touching similar commands', () => {
+  const s = setup();
+  const opts = { env: s.env, global: true };
+  const file = path.join(s.env.CODEX_HOME, 'hooks.json');
+  const existing = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'other-the-vault hook stop --host codex' }] }] } };
+  fs.writeFileSync(file, JSON.stringify(existing));
+  const bin = 'node "/custom folder/launcher.js"';
+  assert.equal(configureCodexHooks(s.cwd, bin, opts).changed, true);
+  assert.equal(configureCodexHooks(s.cwd, bin, opts).changed, false);
+  assert.equal(inspectCodexHooks(s.cwd, s.env).events.Stop, 1);
+  configureCodexHooks(s.cwd, '', { ...opts, remove: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), existing);
+});
+
 test('A43–A47: installation preserves settings and doctor distinguishes duplicate configuration from trust', () => {
   const s = setup();
   const global = path.join(s.env.CODEX_HOME, 'hooks.json');

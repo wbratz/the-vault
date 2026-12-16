@@ -512,7 +512,7 @@ function addEvidence(content, title, bullet) {
 export function drainLessons(root, config, opts = {}) {
   const res = { batches: 0, proposals: 0, duplicates: 0, noise: 0, covered: 0, errors: [], titles: [] };
   const env = opts.env || process.env;
-  const ids = privateIds(env);
+  const ids = privateIds(env, config);
   if (!ids || env.VAULT_OFF === '1' || config.lessons?.exclude) return res;
   const sourceOptions = { env, now: Number(opts.now ?? Date.now()) };
   const sources = new Map();

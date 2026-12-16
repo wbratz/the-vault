@@ -1,6 +1,6 @@
 # V007 implementation report
 
-The local release-candidate branch is `feature/v007-native-codex`, based on the December 9, 2026 v0.6.0 release at `3863492`. Node's runtime dependency list remains empty.
+The release candidate started at v0.6.0 (`3863492`) and incorporates `main` through `0cfd087`. It adds no runtime dependencies.
 
 ## Architecture and files
 
@@ -16,9 +16,9 @@ The local release-candidate branch is `feature/v007-native-codex`, based on the 
 | Build | Runtime | Test results | Syntax checks |
 | --- | --- | --- | --- |
 | v0.6.0 | Node 22.23.5 on Linux | 219 passed | 62 passed |
-| v0.7.0-rc.1 | Node 22.23.5 on Linux | 231 passed | 69 passed |
+| v0.7.0-rc.1 | Node 22.24.0 and Git 2.49.1 on Linux | 235 passed | 69 passed |
 
-The Windows checks also passed the focused hook concurrency and 0.174.0 rollout tests. The original Windows baseline test wrote hook entries to the real Claude settings because it only overrode `HOME`. The six test-created entries were removed. The test now isolates `USERPROFILE` and `HOME`.
+The demo vault passed lint and returned its retry policy in search. Focused Windows checks covered hook concurrency and Codex 0.174.0 rollouts. The test runner isolates both `USERPROFILE` and `HOME`. Session-start tests disable automatic catch-up in their custom environments to prevent detached test processes.
 
 ## Cost, privacy, and provenance
 

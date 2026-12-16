@@ -95,7 +95,7 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
         }
         const transcript = input.transcript_path && realFile(input.transcript_path, projectsDir(env));
         if (!transcript) return none;
-        const ids = privateIds(env);
+        const ids = privateIds(env, config);
         if (!ids || privateId(ids, 'claude', path.basename(input.transcript_path, '.jsonl'))) return none;
         if (!repoAllowed('claude', kindOf(transcript.file).cwd, config)) return none;
         const s = servedThisTurn(transcript.file, root, input.session_id || 'no-session', env);

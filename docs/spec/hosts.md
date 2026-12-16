@@ -10,7 +10,7 @@ Use `the-vault install --host codex --remove` in the project to remove its entri
 
 ## Enable transcript capture
 
-Add an explicit project path allowlist to `vault.yaml`.
+Add an explicit project path allowlist to `vault.yaml`. Use absolute paths or paths starting with `~/`. A relative entry disables Codex capture because its meaning changes across projects.
 
 ```yaml
 codex:

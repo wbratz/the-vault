@@ -63,7 +63,9 @@ Say "remember that staging uses port 5433" in any session and it is filed. Ask f
 
 ## Try it
 
-For now it works only with Claude Code. Node 20 or newer, no dependencies.
+Requires Node 20 or newer and has no runtime dependencies. Claude Code is the default host. This release candidate also supports [Codex](#codex).
+
+### Claude Code
 
 ```bash
 npm i -g the-vault
@@ -79,6 +81,22 @@ That's it. Open Claude Code in any project and it uses that vault. Check the wir
 ```bash
 the-vault doctor     # hooks, schedule, the claude command, git, last run
 ```
+
+### Codex
+
+To try the release candidate from this checkout, run `npm install -g .` at the repository root. If you already have a vault, skip the first command below.
+
+```bash
+the-vault init ~/my-vault
+cd /path/to/project
+the-vault install --host codex
+```
+
+Open `/hooks` in Codex to review and trust the commands. Add `--global` for all projects. To uninstall, run `the-vault install --host codex --remove` with the same scope.
+
+Hook installation leaves Codex transcript capture off by default. To share new sessions with recall and learning, follow [Agent hosts](docs/spec/hosts.md) to enable capture, list allowed projects and record the activation time.
+
+### Demo
 
 Look around first with the bundled demo vault:
 
@@ -124,7 +142,7 @@ A trigger looks like this:
 `RETRY_MAX_ATTEMPTS` must stay at 5 or below. ...
 ```
 
-Everything is plain text in your repo, with two exceptions: recall reads Claude Code's own transcripts, and hook state (which triggers and rules a session was shown, which tools are marked down) lives in `~/.local/state/the-vault`. A person can read, diff and fix any of it, and `git revert` undoes anything the loop wrote.
+Recall reads local Claude Code transcripts and eligible Codex sessions. Hook state lives in `~/.local/state/the-vault`. The knowledge itself is plain text in your repo, where you can read, diff and revert changes.
 
 ## Safe to leave running
 
@@ -137,13 +155,13 @@ Everything is plain text in your repo, with two exceptions: recall reads Claude 
 
 ## Honest limits
 
-- **Claude Code only.** The hooks use six of its events: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure and Stop. The first three were checked live on Claude Code 2.1.337. Other agents would need an adapter.
-- **Tested on macOS and Linux** (CI, Node 20, 22, 24). Windows is untested.
+- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Claude Code also uses PostToolUseFailure. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
+- **CI runs on macOS and Linux** with Node 20, 22 and 24. Windows has focused local checks only.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
 - **Edit and command rules arrive with the result.** A rule for an edit or a command reaches the agent after the call ran, unless its trigger uses `deliver="before"`. A standing rule for a command cannot stop it.
 - **A route stays down until you reset it.** While a tool is marked down, every call to it is denied, so no later call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
-- **Learning spends your Claude account's model calls** (`--dry-run` shows how many first). A quote proves the words were said, not that they are right.
+- **Learning uses model calls.** Both hosts use the configured backend, which defaults to Claude. Run `the-vault learn --dry-run` to preview the workload.
 - **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
 - **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.
 - **Recall is episodic and reads your other sessions into this one.** Three days by default, this machine only. Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
@@ -151,7 +169,7 @@ Everything is plain text in your repo, with two exceptions: recall reads Claude 
 
 ## Status
 
-v0.6: the whole loop is built and tested (219 tests). Not yet: Windows CI.
+v0.7.0-rc.1 adds Codex support. Live patch denial and end-to-end learning still need verification. See the [implementation report](docs/v007-implementation-report.md).
 
 ## Related
 
@@ -160,7 +178,3 @@ v0.6: the whole loop is built and tested (219 tests). Not yet: Windows CI.
 ## License
 
 MIT
-
-## Codex support in v0.7.0-rc.1
-
-Codex CLI 0.174.0 and Claude Code can use the same Markdown vault. In the target project, run `the-vault install --host codex`, then review and trust the commands in Codex with `/hooks`. Use `--global` for user-wide installation and `--remove` with the same scope to remove it. Codex transcript capture requires a separate opt-in and repository allowlist. See [Agent hosts](docs/spec/hosts.md) for setup, privacy and compatibility. The [implementation report](docs/v007-implementation-report.md) records live verification and release readiness.

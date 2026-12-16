@@ -241,7 +241,10 @@ export function toolUses(file, meta, size) {
     if (p.type === 'function_call') {
       const args = typeof p.arguments === 'string' ? parse(p.arguments) : null;
       if (!args || hasSecret(args)) continue;
-      if (['shell_command', 'exec_command', 'shell', 'Bash'].includes(p.name) && typeof args.command === 'string') out.push([i + 1, 'Bash', args]);
+      if (['shell_command', 'exec_command', 'shell', 'Bash'].includes(p.name)) {
+        const command = p.name === 'exec_command' ? args.cmd ?? args.command : args.command;
+        if (typeof command === 'string') out.push([i + 1, 'Bash', { ...args, command }]);
+      }
       if (typeof p.name === 'string' && p.name.startsWith('mcp__')) out.push([i + 1, p.name, args]);
       if (p.name === 'apply_patch' && completed.has(p.call_id)) {
         const wd = typeof args.workdir === 'string' ? path.resolve(cwd, args.workdir) : cwd;

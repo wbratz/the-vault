@@ -39,9 +39,13 @@ export function privateId(ids, host, id) {
   return ids.has(id) || ids.has(host + ':' + id) || ids.has(host + '://' + id) || (host === 'codex' && ids.has(codex.keyFor(id)));
 }
 
-export function privateIds(env) {
+export function privateIds(env, config) {
   try {
-    return claude.readPrivate(claude.privateFile(env));
+    const ids = claude.readPrivate(claude.privateFile(env));
+    const skip = config?.session_knowledge?.skip ?? [];
+    if (!validList(skip)) return null;
+    for (const entry of skip) ids.add(entry);
+    return ids;
   } catch {
     return null;
   }
@@ -63,7 +67,10 @@ export function repoAllowed(host, cwd, config) {
 }
 
 export function captureReady(config) {
-  return config?.codex?.capture === true && validList(config.codex.repos) && config.codex.repos.length > 0;
+  const repos = config?.codex?.repos;
+  // A relative allowlist would change scope with the working directory of each global hook.
+  return config?.codex?.capture === true && validList(repos) && repos.length > 0 &&
+    repos.every((r) => path.isAbsolute(r) || /^~[\\/]/.test(r));
 }
 
 /** Fail closed if local activation state cannot be persisted or parsed. */
@@ -98,7 +105,7 @@ function sinceAllowed(source, config, floor) {
 }
 
 export function hookAllowed(input, root, config, env) {
-  const ids = privateIds(env);
+  const ids = privateIds(env, config);
   if (!ids || hasSecret(input.nativeSessionId) || privateId(ids, input.host, input.nativeSessionId)) return false;
   if (input.host === 'claude') return true; // Existing Claude rule delivery applies even when capture is off.
   if (!repoAllowed('codex', input.cwd, config) || input.source === 'fork' || input.agent_id || input.agent_type) return false;
@@ -120,7 +127,7 @@ export function hookAllowed(input, root, config, env) {
 export function catalog(root, config, opts = {}) {
   const { env = process.env, now = Date.now(), minMtime = 0, floor, only, purpose, diagnostic = () => {} } = opts;
   if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1' || (purpose === 'recall' && env.VAULT_RECALL === 'off') || (config?.session_knowledge?.exclude && purpose !== 'diagnostic')) return [];
-  const ids = privateIds(env);
+  const ids = privateIds(env, config);
   if (!ids) return [];
   const cutoff = purpose === 'diagnostic' ? null : activation(root, config, now);
   const dirs = { claude: opts.dir || claude.projectsDir(env), codex: codex.sessionsDir(env) };
@@ -134,8 +141,9 @@ export function catalog(root, config, opts = {}) {
       if (real) candidates.push({ ...real, host, native: path.basename(opts.file, '.jsonl') });
     }
   } else {
-    for (const [id, file, mtime] of claude.listTranscripts(dirs.claude)) {
-      if (opts.host === 'codex' || /^rollout-/.test(id) || mtime < minMtime || (only && !id.startsWith(only) && !('claude:' + id).startsWith(only))) continue;
+    const transcripts = opts.host === 'codex' ? [] : claude.listTranscripts(dirs.claude);
+    for (const [id, file, mtime] of transcripts) {
+      if (/^rollout-/.test(id) || mtime < minMtime || (only && !id.startsWith(only) && !('claude:' + id).startsWith(only))) continue;
       const real = realFile(file, dirs.claude);
       if (real) candidates.push({ ...real, host: 'claude', native: id });
     }

@@ -27,8 +27,19 @@ function read(file) {
   }
 }
 
+const STATUS = 'Running the-vault hook';
 function ours(handler) {
-  return typeof handler?.command === 'string' && /\bthe-vault(?:\.js)?["']?\s+hook\s+[\w-]+\s+--host(?:\s+|=)codex(?:\s|$)/.test(handler.command);
+  if (typeof handler?.command !== 'string') return false;
+  const match = /\s+hook\s+[\w-]+\s+--host(?:\s+|=)codex\s*$/.exec(handler.command);
+  if (!match) return false;
+  return handler.statusMessage === STATUS || /(?:^|[\s"'\\/])the-vault(?:\.js)?["']?$/.test(handler.command.slice(0, match.index));
+}
+
+function handlerFor(bin, arg, existing = { type: 'command', timeout: 30 }) {
+  const handler = { ...existing, command: bin + ' hook ' + arg + ' --host codex' };
+  // Custom launchers can have any name. Keep them identifiable on reinstall and removal.
+  if (!ours(handler)) handler.statusMessage = STATUS;
+  return handler;
 }
 
 export function codexHookFile(project, { global = false, env = process.env, home } = {}) {
@@ -49,7 +60,7 @@ export function configureCodexHooks(project, bin, opts = {}) {
       for (const h of g.hooks) {
         if (!ours(h)) keep.push(h);
         else if (!opts.remove && !installed) {
-          keep.push({ ...h, command: bin + ' hook ' + arg + ' --host codex' });
+          keep.push(handlerFor(bin, arg, h));
           installed = true;
         }
       }
@@ -57,7 +68,7 @@ export function configureCodexHooks(project, bin, opts = {}) {
     }
     if (!opts.remove && !installed) groups.push({
       ...(matcher ? { matcher } : {}),
-      hooks: [{ type: 'command', command: bin + ' hook ' + arg + ' --host codex', timeout: 30 }],
+      hooks: [handlerFor(bin, arg)],
     });
     if (groups.length) settings.hooks[event] = groups;
     else delete settings.hooks[event];

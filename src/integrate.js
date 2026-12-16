@@ -8,7 +8,7 @@ import { amendPage, ground, oneLine } from './amend.js';
 import { laneAction } from './authority.js';
 import { search } from './search.js';
 import { parseFile, keepForPages, fileSid, HOME as SESSION_HOME } from './learn.js';
-import { privateIds, privateId, resolveSource, captureReady } from './hosts/index.js';
+import { privateIds, privateId, catalog, captureReady } from './hosts/index.js';
 import { hasSecret } from './privacy.js';
 
 /**
@@ -182,26 +182,32 @@ function interleave(xs) {
   return out;
 }
 
-function eligibleSessionSource(root, config, rel, env, privateSessions) {
-  if (!isSession(rel, config)) return true;
-  if (!privateSessions || config.session_knowledge.exclude) return false;
-  const sid = fileSid(rel);
-  if (!sid.startsWith('codex-')) return !privateId(privateSessions, 'claude', sid);
-  const id = sid.slice(6);
-  if (!captureReady(config) || privateId(privateSessions, 'codex', id)) return false;
-  return !!resolveSource('codex://' + id, root, config, { env });
+function sourceFilter(root, config, env, privateSessions) {
+  // Load eligible rollouts at most once per run, even when a backlog spans many sessions.
+  let codexKeys;
+  return (rel) => {
+    if (!isSession(rel, config)) return true;
+    if (!privateSessions || config.session_knowledge.exclude) return false;
+    const sid = fileSid(rel);
+    if (!sid.startsWith('codex-')) return !privateId(privateSessions, 'claude', sid);
+    if (!captureReady(config) || privateId(privateSessions, 'codex', sid.slice(6))) return false;
+    codexKeys ??= new Set(catalog(root, config, { env, host: 'codex' }).map((s) => s.sessionKey));
+    return codexKeys.has(sid);
+  };
 }
 
 /** `[rel, date]` for raw sources not yet done, newest and oldest alternating (half of each run goes to the backlog). */
-export function dueSources(root, config, state, { env = process.env, private: priv = privateIds(env) } = {}) {
+export function dueSources(root, config, state, { env = process.env, private: priv = privateIds(env, config) } = {}) {
   const ic = config.integrate;
   const skip = ic.skip.map(globRx);
+  const eligible = sourceFilter(root, config, env, priv);
   const out = [];
   for (const f of walk(path.join(root, config.dirs.raw), TEXT)) {
     const r = relTo(root, f);
     if (skip.some((rx) => rx.test(r)) || (state.sources[r] || {}).status === 'done') continue;
-    if (!eligibleSessionSource(root, config, r, env, priv)) continue;
-    out.push([r, new Date(fs.statSync(f).mtimeMs).toISOString().slice(0, 10)]);
+    const stat = fs.lstatSync(f);
+    if (!stat.isFile() || !eligible(r)) continue;
+    out.push([r, new Date(stat.mtimeMs).toISOString().slice(0, 10)]);
   }
   out.sort((a, b) => (a[1] === b[1] ? Number(isSession(a[0], config)) - Number(isSession(b[0], config)) || (a[0] < b[0] ? 1 : -1) : a[1] < b[1] ? 1 : -1));
   return interleave(out);
@@ -332,11 +338,13 @@ export function runIntegrate(root, config, opts = {}) {
   const state = loadState(root);
   let due;
   if (opts.only) {
-    const r = opts.only.replace(/^\.\//, '');
-    const abs = path.resolve(root, r);
-    if (abs !== path.resolve(root) && !abs.startsWith(path.resolve(root) + path.sep)) throw new Error(`not inside the vault: ${r}`);
-    if (!fs.existsSync(abs)) throw new Error(`no such file: ${r}`);
-    due = eligibleSessionSource(root, config, r, env, privateIds(env)) ? [[r, stamp]] : [];
+    const abs = path.resolve(root, opts.only);
+    if (!fs.existsSync(abs)) throw new Error(`no such file: ${opts.only}`);
+    // Match the same canonical key as discovery, including for Windows paths and symlink aliases.
+    const r = relTo(fs.realpathSync(root), fs.realpathSync(abs));
+    if (r === '..' || r.startsWith('../') || path.isAbsolute(r)) throw new Error(`not inside the vault: ${opts.only}`);
+    const eligible = sourceFilter(root, config, env, privateIds(env, config));
+    due = eligible(r) ? [[r, stamp]] : [];
   } else due = dueSources(root, config, state, { env });
   out.due = due.length;
   if (opts.dryRun) {

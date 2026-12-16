@@ -8,7 +8,7 @@ import { runHook } from '../src/hook.js';
 import { renderRouter } from '../src/router.js';
 import { loadConfig } from '../src/config.js';
 
-const stateEnv = () => ({ VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
+const stateEnv = () => ({ VAULT_AUTO: 'off', VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
 
 test('session-start prints a router that lists existing files and inlines nothing', () => {
   const root = makeVault({ 'hot.md': '# Hot\nSECRET-CONTENT\n', 'index.md': '# Index\n' });
