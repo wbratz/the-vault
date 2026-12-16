@@ -206,8 +206,8 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 
 | | | |
 |---|---|---|
-| 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. Only where the session ended is kept. |
-| 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
+| 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. If the session changed its mind, only the final decision is kept. |
+| 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" is saved as a note, filed with your other sources, and is searchable at once. |
 | 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
 | ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
 
@@ -215,18 +215,18 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 
 | | | |
 |---|---|---|
-| 📌 | **[Integrate](docs/spec/integrate.md)** | Places facts on the right page. Code supplies the provenance, authority is set per page type, and a new page needs two sources. |
+| 📌 | **[Integrate](docs/spec/integrate.md)** | Adds each new fact to the page it belongs on, with where it came from. You choose which kinds of page it may change on its own. A new page needs two separate sources. |
 | 🔗 | **[Cohesion](docs/spec/cohesion.md)** | Related pages get See-also links. A contradiction is filed only when both quotes are really on their pages. |
 | 🗂️ | **[Ontology](docs/spec/ontology.md)** | A shared vocabulary: a page is found by another name for the same thing, and a project is shown the pages that apply to it. |
-| 🧾 | **[Provenance](docs/spec/provenance.md)** | Raw is append-only. Claims end with `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
-| 🔎 | **[Search](docs/spec/search.md) · [Lint](docs/spec/lint.md)** | Ranked search that says so on a miss. Lint checks frontmatter, links, raw immutability, orphans and staleness. |
-| 🔁 | **[Tick](docs/spec/tick.md)** | The whole loop: learn, route, integrate, lessons, tags, cohesion, rules, hot.md, commit. Daily, plus a session-start self-heal. |
+| 🧾 | **[Provenance](docs/spec/provenance.md)** | Saved sources are never edited. Every claim ends with where it came from: `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
+| 🔎 | **[Search](docs/spec/search.md) · [Lint](docs/spec/lint.md)** | Ranked search that tells you when it found nothing. Lint checks each page's header fields, broken links, edited sources, pages nothing links to, and pages gone stale. |
+| 🔁 | **[Tick](docs/spec/tick.md)** | Runs the whole loop once a day: learn, file notes, place facts, lessons, tags, links, rules, refresh the "what's active" page, commit. If a day was missed (laptop asleep), the next session start runs it. |
 
 **Deliver**
 
 | | | |
 |---|---|---|
-| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a small pointer list, not the pages. The agent opens what it needs. |
+| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a short list of where to look, not the pages themselves. The agent opens what it needs. |
 | 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit or command gets that section, once; `deliver="before"` stops the call and shows it first. |
 | 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, shown at the moment it applies. |
 | 🗜️ | **[Compaction](docs/spec/compaction.md)** | A facts ledger for the summarizer, dropped names put back, and warnings on writes that name something never read. |
@@ -237,27 +237,29 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 
 ## Safe to leave running
 
-- **Scoped.** Automatic learning starts at the first-run date or `session_knowledge.since`. Codex also requires activation. Limit projects with `session_knowledge.repos` and keep private IDs in `~/.config/the-vault/private-sessions.txt`. The existing Claude list still applies.
+- **Scoped.** Automatic learning reads only sessions from the day you set it up (or from `session_knowledge.since`). Codex sessions also need capture turned on. Limit it to some projects with `session_knowledge.repos`. Keep a session out by listing its ID in `~/.config/the-vault/private-sessions.txt` (`~/.claude/private-sessions.txt` is read too).
 - **Quote-checked.** The model proposes; code verifies. A fact whose quote isn't in the transcript is dropped.
-- **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
-- **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
+- **Model text can't take over a page.** It can't fake the vault's own page markers or links, and a line the facts don't support is dropped.
+- **Narrow commits.** The loop commits only the vault's knowledge files, named one by one. Anything else you had staged is left alone.
 - **Rules it adds itself are listed.** The loop can turn a lesson into a standing rule with no one approving it, when the same correction came up in two sessions (or you logged it with `the-vault lesson`) and a model check finds no conflict with your pages or live rules. Each is listed in `rules/applied.md`. `the-vault rules remove <id>` drops it; `rules.promote: false` keeps the register hand-written.
-- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the self-heal, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the catch-up run at session start, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
 - **One author, one demo repo.** No one else has used it yet.
-- **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
-- **Edit and command rules arrive with the result.** A rule for an edit or a command reaches the agent after the call ran, unless its trigger uses `deliver="before"`. A standing rule for a command cannot stop it.
-- **Compaction warnings arrive after the write, too.** Claude Code delivers PreToolUse context with the tool's result, so a pull request that names a guessed product is already open when the warning says so. Raising `autoCompactWindow` in Claude Code's settings makes compactions rarer; on 1M-token models the default compacts at about 367K tokens.
-- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, PreCompact and PostCompact. Claude Code also uses PostToolUseFailure. On Codex, compaction protection needs capture turned on and cannot instruct the summarizer; it still puts back what the summary dropped. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
-- **A route stays down until you reset it.** While a tool is marked down, every call to it is denied, so no later call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
-- **Learning uses model calls.** Both hosts use the configured backend, which defaults to Claude. Run `the-vault learn --dry-run` to preview the workload.
-- **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
-- **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.
-- **Recall reads your other sessions into this one.** Three days by default, this machine only. Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
-- **CI runs on macOS and Linux** with Node 20, 22 and 24, and Windows with Node 22.
-- **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
+- **A rule is advice, not a lock.** An agent that has read a rule can still go against it. In the demo, it asked the user instead of making the change.
+- **Most rules arrive after the action.** A rule about an edit or a command reaches the agent once the edit or command has already run. Only a page rule marked `deliver="before"` stops the call first. Standing rules can't stop a command.
+- **Compaction warnings arrive after the write too.** If the agent opens a pull request naming a product it never read, the warning comes once the PR exists, so it has to be fixed afterwards. Compacting less often helps: on 1M-token models Claude Code compacts at about 367K tokens by default, and `autoCompactWindow` in its settings raises that.
+- **Compaction protection is new.** It was checked live in one test session on Claude Code and never live on Codex (built from Codex's published schemas and source).
+- **Codex support is experimental.** Rules fire on Codex's shell commands, patch edits and MCP tools. On Codex, compaction protection needs transcript capture turned on, and it can't give the summarizer instructions, only put back what the summary dropped.
+- **Indirect changes slip past rules.** On both hosts, a script or another tool that edits files changes them without a page rule firing.
+- **A tool marked down stays down until you reset it.** While it's down, every call to it is refused, so no call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
+- **Learning costs model calls.** By default it runs on your Claude account. `the-vault learn --dry-run` shows how many calls it would make.
+- **A note you ask it to keep is searchable at once, but reaches a wiki page later.** It goes onto a page only when a page already covers the subject or a second source says the same thing.
+- **Prompt injection is reduced, not solved.** Facts come from transcripts, and an injected instruction disguised as a real fact can still get through.
+- **Recall copies your other sessions into this one.** It looks back three days, on this machine only. Keep a session out by listing it in `private-sessions.txt` ([recall](docs/spec/recall.md#privacy)).
+- **Tested on** macOS and Linux with Node 20, 22 and 24, and Windows with Node 22.
+- **If the-vault breaks, the agent carries on.** A hook that errors lets the edit or command go ahead.
 
 ## Status
 
