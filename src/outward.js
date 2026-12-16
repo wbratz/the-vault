@@ -4,7 +4,7 @@ import path from 'node:path';
 import { stateDir } from './triggers.js';
 import { writeAtomic } from './delivery.js';
 import { hasSecret } from './privacy.js';
-import { loadTranscript, parseRange, flatten, segments, isListing, routerPagesOf, scanTerms, vocabularyFor, isCommon, sourceOf, logEvent } from './compaction.js';
+import { loadTranscript, parseRange, flatten, shellText, segments, isListing, routerPagesOf, scanTerms, vocabularyFor, isCommon, sourceOf, logEvent } from './compaction.js';
 
 /**
  * Layer 4 of docs/spec/compaction.md: on an outward write in a session that has been compacted, (a) name the
@@ -99,7 +99,7 @@ export function outwardBody(input, root, config) {
   const ti = input.tool_input || {};
   const name = String(input.tool_name || '');
   if (name === 'Bash') {
-    const cmd = String(ti.command || '');
+    const cmd = shellText(ti.command || '');
     if (!segments(cmd).some((seg) => writes(seg, cmd))) return null;
     const cwd = input.toolCwd || input.cwd || root;
     const parts = [openJson(dropTargets(cmd))];
@@ -114,6 +114,12 @@ export function outwardBody(input, root, config) {
     const tool = name.split('__').pop();
     if (!MCP_WRITE.test(tool.replace(/([a-z0-9])([A-Z])/g, '$1_$2'))) return null;
     return { kind: 'mcp', body: flatten(ti).map(dropTargets).join('\n') };
+  }
+  if (name === 'apply_patch' && Array.isArray(input.fileTargets)) {
+    // Codex edits files with a patch: the lines it adds to curated pages are the body.
+    const wiki = path.join(root, config.dirs.wiki) + path.sep;
+    const text = input.fileTargets.filter((f) => String(f.path).startsWith(wiki) && String(f.path).endsWith('.md')).map((f) => f.content || '').join('\n');
+    return text.trim() ? { kind: 'page', body: text } : null;
   }
   if (['Write', 'Edit', 'MultiEdit'].includes(name)) {
     const fp = ti.file_path || ti.path;
@@ -206,7 +212,7 @@ function readBefore(t, boundary, term, matcher, routerPages, cwd, max = 3) {
     const ctx = parseRange(t, i, i + 1);
     for (const ev of ctx.evidence) {
       if (ev.kind === 'tool' && !ev.tool) {
-        const id = (l.match(/"tool_use_id":"([^"]+)"/) || [])[1];
+        const id = (l.match(/"(?:tool_use_id|call_id)":"([^"]+)"/) || [])[1];
         if (id) {
           const use = findUse(t, i, id);
           if (use) Object.assign(ev, { tool: use.name, input: use.input });
@@ -226,7 +232,7 @@ function readBefore(t, boundary, term, matcher, routerPages, cwd, max = 3) {
 }
 
 function findUse(t, from, id) {
-  const needle = `"id":"${id}"`;
+  const needle = `"${id}"`;
   for (let i = from - 1; i >= 0 && i > from - 5000; i--) {
     if (!t.lines[i].includes(needle)) continue;
     const u = parseRange(t, i, i + 1).uses.get(id);

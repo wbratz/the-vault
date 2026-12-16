@@ -111,6 +111,11 @@ function assistantItem(event) {
   return text && !hasSecret(text) ? { role: 'assistant', text, variant: 'response', ts: typeof event.timestamp === 'string' ? event.timestamp : '' } : null;
 }
 
+/** A user or assistant turn from one rollout record, or null (tool records, developer context, reasoning). */
+export function turnOf(event) {
+  return explicitTurn(event) || assistantItem(event);
+}
+
 function turnsIn(rows) {
   const turns = [];
   let assistants = new Map();

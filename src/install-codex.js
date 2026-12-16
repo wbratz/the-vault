@@ -9,6 +9,8 @@ export const CODEX_HOOKS = {
   PreToolUse: ['pre-tool-use', '^(Bash|apply_patch|mcp__.+__.+)$'],
   PostToolUse: ['post-tool-use', '^mcp__.+__.+$'],
   Stop: ['stop'],
+  PreCompact: ['pre-compact', '^(manual|auto)$'],
+  PostCompact: ['post-compact', '^(manual|auto)$'],
 };
 
 function object(value) {

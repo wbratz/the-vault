@@ -2,7 +2,8 @@ import { findRoot, loadConfig } from './config.js';
 import { renderRouter } from './router.js';
 import { evaluateTriggers, stateFileFor } from './triggers.js';
 import path from 'node:path';
-import { hosts, hookAllowed, privateId, privateIds, realFile, repoAllowed } from './hosts/index.js';
+import { hosts, hookAllowed, privateId, privateIds, realFile, repoAllowed, captureReady } from './hosts/index.js';
+import { sessionsDir as codexSessions } from './hosts/codex.js';
 import { projectsDir, kindOf } from './hosts/claude.js';
 import { recordDelivery, turnDelivery, withDeliveryLock } from './delivery.js';
 import { hasSecret } from './privacy.js';
@@ -103,7 +104,8 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
       if (event === 'pre-compact') {
         // Plain stdout is added to the summary instructions. Never exit 2 here: that would block the compaction.
         const text = compactionFor(input, config, env, (file) => preCompact(input, file, root, config, env));
-        return text ? { stdout: text + '\n', stderr: '' } : none;
+        // Codex ignores PreCompact output for the summary: the ledger is only saved, for PostCompact and SessionStart.
+        return text && !codex ? { stdout: text + '\n', stderr: '' } : none;
       }
       if (event === 'post-compact') {
         compactionFor(input, config, env, (file) => postCompact(input, file, config, env));
@@ -146,15 +148,19 @@ function fit(parts, max) {
 }
 
 /**
- * Run a compaction layer on this session's transcript: Claude main sessions only (not a subagent's calls, not a
- * private session), a transcript under the projects folder, never throwing.
+ * Run a compaction layer on this session's transcript, never throwing. Main sessions only: not a subagent's calls,
+ * not a private session. A Claude transcript must be under the projects folder. A Codex rollout must be under its
+ * sessions folder, and only with Codex capture opted in (hook installation alone grants no transcript reads; the
+ * session itself already passed hookAllowed).
  */
 function compactionFor(input, config, env, fn) {
-  if (input.host !== 'claude' || compactionOff(config, env) || !input.transcript_path || input.agent_id || input.agent_type) return null;
+  const codex = input.host === 'codex';
+  if ((input.host !== 'claude' && !codex) || compactionOff(config, env) || !input.transcript_path || input.agent_id || input.agent_type) return null;
+  if (codex && !captureReady(config)) return null;
   try {
     const ids = privateIds(env, config);
-    if (!ids || privateId(ids, 'claude', input.session_id || path.basename(input.transcript_path, '.jsonl'))) return null;
-    const t = realFile(input.transcript_path, projectsDir(env));
+    if (!ids || privateId(ids, input.host, input.nativeSessionId || input.session_id || path.basename(input.transcript_path, '.jsonl'))) return null;
+    const t = realFile(input.transcript_path, codex ? codexSessions(env) : projectsDir(env));
     return t ? fn(t.file) : null;
   } catch {
     return null;
