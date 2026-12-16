@@ -11,7 +11,7 @@ import { promoteRules, refuseMoment, readProposals } from '../src/promote.js';
 import { routesCommand, loadRoutes } from '../src/routes.js';
 import { stripQuoted, loadTriggers } from '../src/triggers.js';
 
-const stateEnv = () => ({ VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
+const stateEnv = () => ({ VAULT_AUTO: 'off', VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
 const hook = (ev, root, extra, env) => runHook(ev, JSON.stringify({ cwd: root, session_id: 's1', ...extra }), env);
 const ctx = (r) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '');
 

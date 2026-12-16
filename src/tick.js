@@ -10,8 +10,8 @@ import { mineLessons, drainLessons, appendPending, sessionLessonLine, readQueue 
 import { promoteRules } from './promote.js';
 import { autotag } from './tags.js';
 import { runCohesion, summaryLine as cohesionLine } from './cohesion.js';
-import { projectsDir, privateFile } from './recent.js';
-import { listTranscripts, kindOf, readPrivate, INTERACTIVE } from './transcripts.js';
+import { catalog } from './transcripts.js';
+import { overdue } from './schedule.js';
 
 /**
  * One cadence run: the automatic loop. Under one lock, in order:
@@ -41,22 +41,7 @@ function readJson(f) {
 
 /** Interactive, in-scope transcripts touched in the last `days` days (what the lessons miner reads). */
 export function recentTranscripts(root, config, { days = 7, env = process.env, now = Date.now() } = {}) {
-  const sk = config.session_knowledge;
-  const priv = readPrivate(privateFile(env));
-  const floor = sinceFloor(root, config, { now });
-  const out = [];
-  for (const [sid, file, mtime] of listTranscripts(projectsDir(env))) {
-    if (priv.has(sid) || mtime < now - days * 86400000 || new Date(mtime).toISOString().slice(0, 10) < floor) continue;
-    try {
-      const { entry, teammate, cwd } = kindOf(file);
-      if (!INTERACTIVE.has(entry) || teammate) continue;
-      if (sk.repos.length && !(cwd && sk.repos.some((r) => cwd === r || cwd.startsWith(path.resolve(r) + path.sep)))) continue;
-      out.push(file);
-    } catch {
-      /* one odd file must not stop the step */
-    }
-  }
-  return out;
+  return catalog(root, config, { env, now, floor: sinceFloor(root, config, { now }), minMtime: now - days * 86400000 }).map((s) => s.file);
 }
 
 /** The block of hot.md that other sessions read first: what was just learned, staged and queued. Replaced whole each run. */
@@ -99,6 +84,7 @@ export function refreshHot(root, config, { now = new Date(), limit = 8 } = {}) {
  */
 export function tick(root, config, opts = {}) {
   const env = opts.env || process.env;
+  if (env.VAULT_OFF === '1' || env.VAULT_MODEL_WORKER === '1') return { steps: [], ok: true };
   const now = opts.now || new Date();
   const stamp = now.toISOString().slice(0, 10);
   const want = (s) => !opts.steps || opts.steps.includes(s);
@@ -121,9 +107,10 @@ export function tick(root, config, opts = {}) {
     }
   };
   try {
+    if (opts.label === 'catch-up' && !overdue(root, config, now.getTime())) return { steps: [], ok: true };
     const common = { runner: opts.runner, env };
     run('learn', () => {
-      const r = runLearn(root, config, { ...common, dryRun: opts.dryRun, now: now.getTime() });
+      const r = runLearn(root, config, { ...common, dryRun: opts.dryRun, now: now.getTime(), cadenceLocked: true });
       return { ...r, line: learnLine(r) };
     });
     run('lessons-mine', () => {
@@ -143,7 +130,7 @@ export function tick(root, config, opts = {}) {
     });
     run('lessons-drain', () => {
       if (config.lessons.exclude || opts.dryRun) return { line: opts.dryRun ? 'dry run' : 'off (lessons.exclude)' };
-      const r = drainLessons(root, config, { runner: opts.runner, now });
+      const r = drainLessons(root, config, { runner: opts.runner, now, env });
       return { errors: r.errors, all_failed: r.batches > 0 && r.errors.length >= r.batches, line: `batches=${r.batches} proposals=${r.proposals} duplicates=${r.duplicates} noise=${r.noise} errors=${r.errors.length}` };
     });
     run('tags', () => {

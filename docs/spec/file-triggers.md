@@ -73,3 +73,7 @@ Bad regex, missing page, unreadable state: log to stderr, exit 0, no output. A t
 ## Deferred
 
 - Writes made through shell commands (redirects, `sed -i`, scripts). Needs reliable parsing of what a command writes; a command trigger matches the command text, not what it writes.
+
+## Codex patch targets
+
+One `apply_patch` can match multiple targets against the same event budget. Adds are Write-compatible. Updates, deletions, and both sides of moves are Edit-compatible. Matchers may also use `apply_patch` explicitly. A denial applies to the whole patch and leaves unrelated nonblocking triggers available for the retry. `deliver="after"` remains nonblocking guidance emitted from the pre-hook. Shell scripts, arbitrary MCP file writers and indirect edits can fall outside hook coverage.

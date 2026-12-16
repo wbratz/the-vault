@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { acquireLock } from './lock.js';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -357,7 +358,9 @@ export function overdue(root, config, now = Date.now()) {
  * @returns {boolean}
  */
 export function kickCatchUp(root, bin, { env = process.env, now, force = false, spawn = nodeSpawn, config } = {}) {
+  let release;
   try {
+    release = acquireLock(root, 'catch-up dispatch', { file: path.join(root, '.the-vault', 'catchup-dispatch.lock') });
     const t = typeof now === 'function' ? now() : typeof now === 'number' ? now : Date.now();
     const cfg = config || loadSchedule(root);
     const marker = path.join(root, '.the-vault', '.catchup-kick');
@@ -387,6 +390,8 @@ export function kickCatchUp(root, bin, { env = process.env, now, force = false, 
     return true;
   } catch {
     return false;
+  } finally {
+    if (release) release();
   }
 }
 

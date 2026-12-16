@@ -30,10 +30,10 @@ const HEADER =
  * `VAULT_RECALL_SCOPE=repo` limits it to sessions from the current directory.
  * @param {{prompt?: string, session_id?: string, cwd?: string}} input @param {NodeJS.ProcessEnv} env
  */
-export function recallContext(input, env = process.env) {
+export function recallContext(input, env = process.env, root, config) {
   if (env.VAULT_RECALL === 'off') return null;
   if (!matches(input.prompt)) return null;
   const scope = env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all';
-  const rows = recent({ k: 5, days: 3, exclude: input.session_id, scope, cwd: input.cwd, env });
+  const rows = recent({ k: 5, days: 3, exclude: input.nativeSessionId || input.session_id, excludeHost: input.host, root, config, scope, cwd: input.cwd, env });
   return `${HEADER}\n\n${render(rows)}`;
 }

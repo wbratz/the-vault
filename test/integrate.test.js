@@ -122,6 +122,17 @@ test('an item that is a rule for how the assistant should work goes to the lesso
   assert.equal(m.calls.amend, 0);
 });
 
+test('a model cannot promote assistant speech into a user lesson', () => {
+  const root = mk({ 'wiki/billing.md': BILLING });
+  file(root, 'raw/session-knowledge/session-s3-knowledge.md', sessionFile([
+    item({ kind: 'convention', statement: 'Run the tests before committing.', why: 'Avoid failures.', said_by: 'assistant' }),
+  ], 's3'));
+  const runner = model({ tags: { tags: [{ n: 1, for_assistant: true }] } });
+  const result = runIntegrate(root, loadConfig(root), { runner, onLesson: () => assert.fail('assistant lesson') });
+  assert.equal(runner.calls.tag, 1);
+  assert.equal(result.lessons, 0);
+});
+
 test('a plain raw source is read by the model for facts, and verified facts reach the page', () => {
   const root = mk({ 'wiki/billing.md': BILLING });
   file(root, 'raw/notes/standup.md', '# Standup\n\nThe billing worker is deployed from the release branch. Thanks everyone.\n');

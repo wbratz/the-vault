@@ -14,7 +14,7 @@ import { projectFor, pagesFor, elsewhereCommand } from '../src/elsewhere.js';
 import { pageIndex } from '../src/integrate.js';
 import { checkPage, setFrontmatter, autotag, warnOnWrite } from '../src/tags.js';
 
-const stateEnv = () => ({ VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
+const stateEnv = () => ({ VAULT_AUTO: 'off', VAULT_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'vstate-')) });
 const files = {
   'vocabulary/terms.yaml': 'queue:\n  def: the job queue service\n  kind: named\npayments:\n  def: taking money\n  kind: named\nretry-policy:\n  def: how failed work is retried\n  kind: concept\n',
   'vocabulary/labels.yaml': 'queue:\n  alt: [job runner, worker pool]\n  hidden: [celery]\nretry-policy:\n  alt: [backoff]\n',

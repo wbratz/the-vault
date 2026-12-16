@@ -69,10 +69,9 @@ test('macOS: writes a valid plist with split args, PATH, schedule and logs; unlo
 });
 
 test('XML special characters in paths are escaped', () => {
-  const root = path.join(tmp('x-'), 'a&b <c>');
-  fs.mkdirSync(root);
+  const root = makeVault();
   const home = tmp('home-');
-  scheduleInstall(root, { bin: 'the-vault', platform: 'darwin', home, run: fake().run, env: env() });
+  scheduleInstall(root, { bin: 'node "/a&b <c>/bin.js"', platform: 'darwin', home, run: fake().run, env: env() });
   const t = fs.readFileSync(path.join(home, 'Library', 'LaunchAgents', `com.the-vault.${rootHash(root)}.plist`), 'utf8');
   assert.match(t, /a&amp;b &lt;c&gt;/);
 });
@@ -99,7 +98,8 @@ test('Linux: systemd service and persistent timer, enabled with --user', () => {
   const unit = `the-vault-${rootHash(root)}`;
   assert.deepEqual(r.files, [path.join(dir, `${unit}.service`), path.join(dir, `${unit}.timer`)]);
   const svc = fs.readFileSync(r.files[0], 'utf8');
-  assert.match(svc, new RegExp(`ExecStart=node "/opt/my tools/bin/the-vault.js" tick --root ${path.resolve(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  const exec = svc.split('\n').find((line) => line.startsWith('ExecStart='));
+  assert.deepEqual(splitWords(exec.slice(10)), ['node', '/opt/my tools/bin/the-vault.js', 'tick', '--root', path.resolve(root)]);
   assert.match(svc, /Type=oneshot/);
   const timer = fs.readFileSync(r.files[1], 'utf8');
   assert.match(timer, /OnCalendar=\*-\*-\* 02:15:00/);
@@ -124,7 +124,7 @@ test('Linux without systemctl: crontab block is added once, replaced on reinstal
   const h = rootHash(root);
   assert.equal(tab.split('\n').filter((l) => l === `# the-vault:${h}`).length, 2); // one begin, one end
   assert.match(tab, /^0 1 \* \* \* echo mine\n/);
-  assert.match(tab, /\n8 6 \* \* \* PATH=.* node '\/opt\/my tools\/bin\/the-vault.js' tick --root .* >> .*tick\.log 2>&1\n/);
+  assert.match(tab, /\n8 6 \* \* \* PATH=.* node '\/opt\/my tools\/bin\/the-vault.js' tick --root .* >> .*tick\.log'? 2>&1\n/);
   assert.ok(!/5 7 \* \* \*/.test(tab));
   assert.deepEqual(scheduleStatus(root, { platform: 'linux', home, run: f.run }), { installed: true, kind: 'cron', file: null, at: '06:08' });
   scheduleUninstall(root, { platform: 'linux', home, run: f.run });

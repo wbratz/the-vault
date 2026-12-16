@@ -36,3 +36,7 @@ Frontmatter validity, `raw/` immutability, links that resolve. Source tags are a
 ## Open questions
 
 - Is the tag set right? Keep it small until real pages push back.
+
+## Codex provenance
+
+New Codex raw files record the host, native session ID, `codex://<native-id>` local reference, physical JSONL line, speaker, verified quote, and the timestamp when available. The lesson reader resolves the reference through the same approved source catalog. A verified assistant quote is not authority for a user decision. Existing Claude raw files stay append-only.

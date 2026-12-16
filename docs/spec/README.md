@@ -1,4 +1,4 @@
-# Spec (v0.6 draft)
+# Spec (v0.7 release candidate)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 
@@ -34,7 +34,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [schedule.md](schedule.md) | Installs the daily run: launchd, systemd or cron | A loop that stops when you forget |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
-The host contract (what Claude Code gives a hook, and its limits) is in [hooks-contract.md](hooks-contract.md).
+See [Agent hosts](hosts.md) for Claude Code and Codex setup, transcript privacy and compatibility. The [hook contract](hooks-contract.md) describes the events and their limits.
 
 ## Principles
 

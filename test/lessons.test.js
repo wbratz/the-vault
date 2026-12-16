@@ -29,11 +29,13 @@ function transcript(dir, id, turns, { entrypoint = 'cli', agentName = null, cwd 
   fs.writeFileSync(f, [...rows, ...extra].join('\n') + '\n');
   return f;
 }
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-tx-'));
+const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lessons-tx-'));
+process.env.VAULT_PROJECTS_DIR = fixtureRoot;
+const tmp = () => fs.mkdtempSync(path.join(fixtureRoot, 'session-'));
 const privateEnv = (ids) => {
   const f = path.join(tmp(), 'private.txt');
   fs.writeFileSync(f, `# keep out\n${ids.join('\n')}\n`);
-  return { VAULT_PRIVATE_SESSIONS: f };
+  return { VAULT_PRIVATE_SESSIONS: f, VAULT_PROJECTS_DIR: fixtureRoot };
 };
 
 test('matchRedirect: corrections, challenges, preferences and should-haves match', () => {
@@ -144,6 +146,20 @@ test('mineLessons: a path with spaces round-trips through the queue', () => {
   mineLessons(root, config, { files: [f], now: NOW, env: privateEnv([]) });
   const e = readQueue(root, config).entries[0];
   assert.equal(e.source, f);
+});
+
+test('Claude queue keys preserve the configured projects path when its root is a symlink', () => {
+  const { root, config } = setup();
+  const actual = tmp();
+  const alias = path.join(root, 'projects');
+  fs.symlinkSync(actual, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const file = transcript(actual, 'aliased', [['user', 'task'], ['user', "that's wrong"]]);
+  const env = { ...privateEnv([]), VAULT_PROJECTS_DIR: alias };
+  const options = { files: [file], now: NOW, env };
+  assert.equal(mineLessons(root, config, options).added, 1);
+  const source = readQueue(root, config).entries[0].source;
+  assert.equal(source, path.join(alias, path.basename(file)));
+  assert.equal(mineLessons(root, config, { ...options, files: [source] }).added, 0);
 });
 
 test('addManualLesson queues a manual-lesson line and logs it', () => {

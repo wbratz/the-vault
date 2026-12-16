@@ -1,12 +1,17 @@
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { parseYaml } from './yaml.js';
 import { pointerFile } from './config.js';
-import { projectsDir, privateFile } from './recent.js';
+import { projectsDir } from './recent.js';
 import { scheduleStatus, lastTick, overdue } from './schedule.js';
 import { gitSyncSignal } from './gitsync.js';
 import { LOCK_FILE } from './lock.js';
+import { catalog, captureReady, privateFiles } from './hosts/index.js';
+import { sessionsDir } from './hosts/codex.js';
+import { inspectCodexHooks, CODEX_HOOKS } from './install-codex.js';
+import { hasSecret } from './privacy.js';
 
 const STALE_LOCK_MS = 6 * 3600 * 1000;
 
@@ -23,6 +28,12 @@ function onPath(prog, env) {
     }
   }
   return false;
+}
+
+function version(program, env) {
+  const executable = process.platform === 'win32' ? program + '.exe' : program;
+  const r = spawnSync(executable, ['--version'], { env, encoding: 'utf8', windowsHide: true, timeout: 2500, maxBuffer: 65536 });
+  return String(r.stdout || '').match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/)?.[0] || 'version unavailable';
 }
 
 function readJson(file) {
@@ -56,7 +67,7 @@ function alive(pid) {
  * @param {{env?: NodeJS.ProcessEnv, home?: string, now?: number, platform?: string, run?: Function}} [opts]
  * @returns {{level: 'ok'|'warn'|'fail', name: string, message: string}[]}
  */
-export function doctor(root, config, { env = process.env, home = os.homedir(), now = Date.now(), platform, run } = {}) {
+export function doctor(root, config, { env = process.env, home = os.homedir(), now = Date.now(), platform, run, project = root } = {}) {
   const out = [];
   const add = (level, name, message) => out.push({ level, name, message });
 
@@ -71,8 +82,13 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
   }
 
   // claude program
-  if (onPath('claude', env)) add('ok', 'claude', 'found on PATH');
+  if (onPath('claude', env)) add('ok', 'claude', 'found on PATH (' + version('claude', env) + ')');
   else add('warn', 'claude', 'is not on PATH: learning and integrating need it; everything else works');
+
+  if (onPath('codex', env)) add('ok', 'codex', 'found on PATH (' + version('codex', env) + ')');
+  else add(captureReady(config) ? 'warn' : 'ok', 'codex', 'is not on PATH');
+  const backend = env.VAULT_LLM_CMD ? 'VAULT_LLM_CMD' : env.VAULT_LEARN_CMD ? 'VAULT_LEARN_CMD' : 'claude -p';
+  add('ok', 'extraction backend', backend + ' (shared by both hosts)');
 
   // hooks
   const settings = [path.join(root, '.claude', 'settings.json'), path.join(home, '.claude', 'settings.json')].map(readJson);
@@ -90,6 +106,16 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
 
   const twice = hooks.filter(([event, needle]) => hookWired(settings[0], event, needle) && hookWired(settings[1], event, needle) && path.resolve(root) !== path.resolve(home));
   if (twice.length) add('warn', 'hooks twice', `${twice.map((x) => x[0]).join(', ')} wired in both the vault and ~/.claude/settings.json, so they run twice in the vault; run \`the-vault install --global\` to keep only the global copy`);
+
+  const codexHooks = inspectCodexHooks(project, env, home);
+  const configured = Object.keys(CODEX_HOOKS).filter((e) => codexHooks.events[e]);
+  add(!configured.length && !captureReady(config) || configured.length === 5 ? 'ok' : 'warn', 'Codex hooks',
+    (configured.join(', ') || 'none detected') + ' (configuration only; review trust and execution in /hooks)');
+  if (codexHooks.malformed) add('warn', 'Codex hook JSON', codexHooks.malformed + ' invalid configuration file(s)');
+  if (codexHooks.duplicate.length || codexHooks.inline || codexHooks.plugins) {
+    add('warn', 'Codex duplicate wiring', (codexHooks.duplicate.join(', ') || 'possible overlapping sources') +
+      '; inline entries=' + codexHooks.inline + ', matching cached plugins=' + codexHooks.plugins);
+  }
 
   // schedule
   const st = scheduleStatus(root, { home, platform, run, env });
@@ -136,18 +162,52 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
   else if (config?.git?.push && sig.unpushed > 0) add('warn', 'git', `${sig.unpushed} commit(s) not pushed`);
   else add('ok', 'git', 'knowledge files are committed');
 
+  const progress = Object.values(readJson(path.join(root, '.the-vault', 'session-knowledge.json'))?.sessions || {});
+  add('ok', 'extraction progress', progress.filter((s) => s.status === 'done').length + ' completed, ' +
+    progress.filter((s) => s.status === 'extracting').length + ' checkpointed');
+  const codexDir = sessionsDir({ ...env, CODEX_HOME: env.CODEX_HOME || path.join(home, '.codex') });
+  add(fs.existsSync(codexDir) || !captureReady(config) ? 'ok' : 'warn', 'Codex transcripts', fs.existsSync(codexDir) ? 'sessions root exists' : 'sessions root missing');
+  const capture = captureReady(config);
+  if (config.codex?.capture && !capture) {
+    add('fail', 'codex.repos', 'Codex hooks and capture are disabled. Provide a nonempty list of absolute project paths or ~/ paths.');
+  }
+  const repos = Array.isArray(config?.codex?.repos) ? config.codex.repos.filter((r) => typeof r === 'string' && !hasSecret(r)) : [];
+  add(config?.codex?.capture && !capture ? 'warn' : 'ok', 'Codex capture',
+    (capture && !config.session_knowledge.exclude ? 'enabled' : 'disabled') + '; repository allowlist: ' + (repos.join(', ') || '(empty)') +
+    '; headless: ' + (config?.codex?.include_headless === true ? 'opted in' : 'excluded') +
+    '; activation: ' + (fs.existsSync(path.join(root, '.the-vault', 'codex-activated')) ? 'recorded' : 'pending'));
+  for (const key of ['skip', 'private', 'repos']) {
+    const list = config.session_knowledge[key] ?? [];
+    if (!Array.isArray(list) || list.some((s) => typeof s !== 'string' || !s.trim())) {
+      add('fail', 'session_knowledge.' + key, 'Expected a list of nonempty strings. Transcript processing is disabled.');
+    }
+  }
+  add('ok', 'transcript privacy', 'off=' + (env.VAULT_OFF === '1') + ', recall=' + (env.VAULT_RECALL === 'off' ? 'off' : env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all') +
+    ', served=' + (env.VAULT_SERVED === 'off' ? 'off' : 'on') + ', since=' + (config.session_knowledge.since || '(default floor)') +
+    ', skip entries=' + (config.session_knowledge.skip?.length ?? 0) + ', repository restrictions=' + (config.session_knowledge.repos?.length ?? 0));
+  let unsupported = 0;
+  const origins = new Set();
+  catalog(root, config, { env: { ...env, VAULT_CODEX_SESSIONS_DIR: codexDir }, host: 'codex', purpose: 'diagnostic',
+    diagnostic: (code, origin) => {
+      if (code === 'unsupported_codex_schema') unsupported++;
+      if (code === 'unknown_origin' && origins.size < 5) {
+        origins.add(typeof origin === 'string' && /^[\w .()-]{1,64}$/.test(origin) && !hasSecret(origin) ? origin : '(redacted)');
+      }
+    } });
+  add(unsupported ? 'warn' : 'ok', 'Codex rollout schema', unsupported + ' unsupported metadata record(s)');
+  if (origins.size) add('warn', 'Codex origins', 'Skipped unrecognized sources or app clients: ' + [...origins].join(', '));
+
   // transcripts, private sessions
   const projects = projectsDir(env);
   if (fs.existsSync(projects)) add('ok', 'transcripts', projects);
   else add('warn', 'transcripts', `${projects} does not exist: session knowledge and recall have nothing to read`);
-  const priv = privateFile(env);
-  if (!fs.existsSync(priv)) add('ok', 'private sessions', `no file (${priv}); every session is eligible`);
-  else {
+  for (const priv of privateFiles(env)) {
     try {
       fs.readFileSync(priv, 'utf8');
       add('ok', 'private sessions', priv);
     } catch (e) {
-      add('warn', 'private sessions', `${priv} is not readable: ${e.code || e.message}`);
+      if (e.code === 'ENOENT') add('ok', 'private sessions', 'optional list absent (' + priv + ')');
+      else add('warn', 'private sessions', `${priv} is not readable: ${e.code || e.message}`);
     }
   }
 

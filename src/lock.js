@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export const LOCK_FILE = 'cadence.lock';
 const STALE_MS = 6 * 3600 * 1000;
@@ -28,6 +29,17 @@ function alive(pid) {
   }
 }
 
+// Link a complete record atomically where possible. Exclusive creation is portable but
+// leaves a short window in which another process can see an empty or partial record.
+function publish(candidate, file, text) {
+  try {
+    fs.linkSync(candidate, file);
+  } catch (e) {
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(e.code)) throw e;
+    fs.writeFileSync(file, text, { flag: 'wx' });
+  }
+}
+
 /**
  * Take the vault-wide cadence lock. Two runs at once (a scheduled fire and an in-session catch-up) would
  * interleave the log and double the model spend, so a second entry stops. Node has no flock, so the lock is a
@@ -38,19 +50,18 @@ function alive(pid) {
  * @param {{waitSec?: number, pollSec?: number, now?: number | (() => number)}} [opts]
  * @returns {() => void} release
  */
-export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {}) {
-  const dir = path.join(root, '.the-vault');
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, LOCK_FILE);
+export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now, file: lockFile } = {}) {
+  const file = lockFile || path.join(root, '.the-vault', LOCK_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   const clock = () => (typeof now === 'function' ? now() : typeof now === 'number' ? now : Date.now());
   const deadline = Date.now() + waitSec * 1000;
   const mine = `pid=${process.pid} label=${label} since=${new Date(clock()).toISOString()}\n`;
 
   for (;;) {
+    const candidate = file + '.' + randomUUID();
     try {
-      const fd = fs.openSync(file, 'wx');
-      fs.writeSync(fd, mine);
-      fs.closeSync(fd);
+      fs.writeFileSync(candidate, mine, { flag: 'wx' });
+      publish(candidate, file, mine);
       return () => {
         try {
           if (fs.readFileSync(file, 'utf8') === mine) fs.unlinkSync(file);
@@ -60,6 +71,8 @@ export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {})
       };
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
+    } finally {
+      fs.rmSync(candidate, { force: true });
     }
     let text = '';
     let mtime = clock();
@@ -71,7 +84,8 @@ export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {})
     }
     const pid = Number((/pid=(\d+)/.exec(text) || [])[1]);
     const old = clock() - mtime > STALE_MS;
-    if (old || !alive(pid)) {
+    const incomplete = (!Number.isInteger(pid) || !text.includes(' since=')) && clock() - mtime < 5000;
+    if (old || (!incomplete && !alive(pid))) {
       // Steal by renaming to a name only we use, then check what we took. unlink() would let two waiters both
       // judge the same stale lock, and the second delete a lock the first had just created.
       const taken = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`;
@@ -88,7 +102,7 @@ export function acquireLock(root, label, { waitSec = 0, pollSec = 5, now } = {})
         } else {
           // We took a live lock someone else had just made: put it back if the slot is still free.
           try {
-            fs.linkSync(taken, file);
+            publish(taken, file, got + '\n');
           } catch {
             /* slot reused: the other holder keeps going; the lock file is advisory */
           }
