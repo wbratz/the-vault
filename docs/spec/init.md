@@ -8,7 +8,7 @@
 
 - In a terminal it asks up to four questions: vault name, page types (default `concept, decision, runbook, reference`), whether to install the Claude Code hooks for every project (skip if you use the plugin), and whether to run the automatic loop every night. The flag for a question (`--name`, `--types`, `--hooks` or `--local-hooks`, `--schedule`) skips it. With `--yes`, or when stdin is not a terminal, it uses defaults and asks nothing.
 - Flags: `--name "X"`, `--types a,b,c`, `--hooks` (install the hooks for every project, in `~/.claude/settings.json`; opt-in when not asking), `--local-hooks` (only sessions started inside the vault), `--schedule` (install the daily run, [schedule](schedule.md); opt-in when not asking), `--no-git`, `--yes`.
-- Creates: `vault.yaml`, `index.md`, `hot.md`, `log.md`, `proposed.md`, `applied.md`, `CLAUDE.md` (the rules for any agent), `.gitignore`, `raw/`, `inbox/`, `lessons/`, and `wiki/how-this-vault-works.md`, a starter page that explains the loop and shows how to add a page and a trigger.
+- Creates: `vault.yaml`, `index.md`, `hot.md`, `log.md`, `proposed.md`, `applied.md`, `CLAUDE.md` (the rules for any agent, and a `## Compact Instructions` section that Claude Code's summarizer reads, see [compaction](compaction.md)), `.gitignore`, `raw/`, `inbox/`, `lessons/`, and `wiki/how-this-vault-works.md`, a starter page that explains the loop and shows how to add a page and a trigger.
 - Never overwrites. An existing `vault.yaml` is an error (exit 2); any other file that already exists is skipped and reported.
 - Runs `git init` unless the folder is already inside a git repository or `--no-git` is set. It never commits.
 - A fresh vault passes `the-vault lint` with no findings.

@@ -22,6 +22,9 @@ test('plugin hooks call the CLI through ${CLAUDE_PLUGIN_ROOT} and cover all thre
   assert.match(h.PostToolUseFailure[0].hooks[0].command, /hook post-tool-use-failure/);
   assert.match(h.Stop[0].hooks[0].command, /hook stop/);
   assert.match(h.UserPromptSubmit[0].hooks[0].command, /hook user-prompt-submit/);
+  assert.match(h.PreCompact[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/the-vault\.js" hook pre-compact/);
+  assert.match(h.PostCompact[0].hooks[0].command, /hook post-compact/);
+  assert.equal(h.SessionStart[0].matcher, '', 'SessionStart must also fire on compact and resume');
 });
 
 test('package ships what the hooks and docs need and has no dependencies', () => {

@@ -21,10 +21,16 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 | PostToolUse runs after a tool succeeds; stdin has `tool_input` and `tool_response`. The page lists no `is_error` field, which the route code also reads | page text, 2026-12-12; not checked live |
 | A Stop hook's top-level `systemMessage` is shown to the user (page: "Warning message shown to the user") | page text, 2026-12-12; not checked live |
 | Whether a Stop hook's `systemMessage` also reaches the model | the page does not say; not checked live |
+| PreCompact stdin carries `trigger` (`manual` or `auto`), `transcript_path`, `session_id`; exit 0 with plain stdout under 10,000 characters adds that text to the summary instructions; exit 2 blocks the compaction | verified live, Claude Code 2.1.348, 2026-12-16 |
+| PostCompact stdin carries `compact_summary` | verified live, Claude Code 2.1.348, 2026-12-16 |
+| SessionStart fires with `source: "compact"` after a compaction and `source: "resume"` on `--resume` | verified live, Claude Code 2.1.348, 2026-12-16 |
+| Order on `/compact`: PreCompact, the summary is generated, SessionStart (`compact`), PostCompact. The transcript records it as a `system` record with `subtype: "compact_boundary"`, then a `user` record with `isCompactSummary: true` | verified live, Claude Code 2.1.348, 2026-12-16 |
+| During SessionStart (`compact`) the new boundary and summary are not yet in the transcript file; a hook that waited 3 s still saw only the previous compaction. They are on disk by PostCompact and on a later `--resume` | verified live, Claude Code 2.1.348, 2026-12-16 (`claude -p --resume <id> "/compact"`) |
+| A `## Compact Instructions` section in CLAUDE.md reaches the summarizer; a user-level `~/.claude/CLAUDE.md` works | verified live, Claude Code 2.1.348, 2026-12-16 |
 
 ## What this means for the design
 
-- Keep every context block far under 10,000 characters; the router targets 2 KB.
+- Keep every context block far under 10,000 characters; the router targets 2 KB. PreCompact prints plain text, not JSON, and never exits 2: a hook that blocked compaction would leave the session stuck at a full window ([compaction](compaction.md)).
 - Default triggers never deny (fail open). `deliver="before"` triggers use `permissionDecision: "deny"` with the rule as `permissionDecisionReason`, which the page says is "shown to Claude". A tool route that is down denies every call to its tools the same way ([routes](routes.md)).
 - Ship as a Claude Code plugin with a `hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`, and as an npm package whose `install` writes the same hooks into settings. An `npx` copy is refused, because its folder disappears.
 - Other agents' hook formats are out of scope for v0.1.

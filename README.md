@@ -131,6 +131,7 @@ Each has one spec page in [docs/spec](docs/spec/README.md).
 | 👁️ | **[Served](docs/spec/served.md)** | After a turn that fired a trigger, ran `the-vault search`, read a vault page or stored a note, one line shown to you says so. |
 | 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
 | ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
+| 🗜️ | **[Compaction](docs/spec/compaction.md)** | Before Claude Code summarizes a long session, the summarizer gets a ledger of the names the session read. After, what the summary dropped is put back. An outward write that names something the session never read gets a warning. |
 | 🔎 | **[Search](docs/spec/search.md) and [lint](docs/spec/lint.md)** | Ranked search that says so on a miss. Lint checks frontmatter, links, raw immutability, orphans, staleness. |
 | 🧾 | **[Provenance](docs/spec/provenance.md)** | Raw is append-only. Claims end with `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
 
@@ -151,11 +152,11 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 - **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
 - **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
 - **Rules it adds itself are listed.** The loop can turn a lesson into a standing rule with no one approving it, when the same correction came up in two sessions (or you logged it with `the-vault lesson`) and a model check finds no conflict with your pages or live rules. Each one is listed in `rules/applied.md`. `the-vault rules remove <id>` drops it; `rules.promote: false` keeps the register hand-written.
-- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the self-heal, `the-vault schedule --uninstall` the daily job.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the self-heal, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
-- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Claude Code also uses PostToolUseFailure. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
+- **Host coverage.** Both hosts use SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Claude Code also uses PostToolUseFailure, PreCompact and PostCompact. Codex file triggers cover native `apply_patch` edits. Scripts and indirect writes can bypass them.
 - **CI runs on macOS and Linux** with Node 20, 22 and 24, and Windows with Node 22.
 - **One author, one demo repo.** No one else has used it yet.
 - **A trigger is a nudge, not a lock.** An agent can still decide to proceed, and in the demo it asked the user instead.
@@ -165,6 +166,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 - **A staged note isn't on a wiki page after one run** unless a page already covers it or a second source arrives. It is searchable immediately.
 - **Prompt injection is mitigated, not solved.** Facts come from transcripts, and a determined injection that paraphrases real facts can still land.
 - **Recall is episodic and reads your other sessions into this one.** Three days by default, this machine only. Keep a session out with `private-sessions.txt`; see [recall](docs/spec/recall.md#privacy).
+- **Compaction warnings arrive after the write.** Claude Code delivers PreToolUse context with the tool's result, so a pull request that names a guessed product is already open when the warning says so. Raising `autoCompactWindow` in Claude Code's settings makes compactions rarer; on 1M-token models the default compacts at about 367K tokens.
 - **Hooks fail open.** If the-vault errors, the agent's edit goes ahead.
 
 ## Status

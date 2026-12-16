@@ -31,12 +31,17 @@ import { checkPage, autotag } from '../src/tags.js';
 import { elsewhereCommand } from '../src/elsewhere.js';
 import { pageIndex } from '../src/integrate.js';
 import readline from 'node:readline/promises';
+import { findSession, recallSession, renderRecall, loadTranscript } from '../src/compaction.js';
+import { projectsDir } from '../src/hosts/claude.js';
+import { privateIds, privateId } from '../src/hosts/index.js';
 
 const HELP = `the-vault <command>
 
   search "<terms>" [--raw] [--no-expand] [--limit N] [--json]   find pages
   recent [-k N] [--days D] [--scope repo] [--json]
                                                   what you just talked about: newest sessions, read live
+  recall --session <id> "<terms>" [--limit N] [--json]
+                                                  search one session's own tool results and messages, across its compactions
   tick [--dry-run] [--no-git] [--catch-up]       the whole automatic loop once: learn, route, integrate, lessons, tags, cohesion, rules, hot.md, commit
   schedule --install | --uninstall | --status [--at HH:MM]
                                                   run the tick every day by itself (launchd, systemd or cron)
@@ -63,13 +68,13 @@ const HELP = `the-vault <command>
   install [--host claude|codex] [--global] [--bin "<command>"]
                                                   install project or global hooks
   install [--host claude|codex] --remove [--global]  remove installed hooks
-  hook <session-start|user-prompt-submit|pre-tool-use|post-tool-use|post-tool-use-failure|stop> [--host claude|codex]
+  hook <session-start|user-prompt-submit|pre-tool-use|post-tool-use|post-tool-use-failure|stop|pre-compact|post-compact> [--host claude|codex]
                                                   run a hook (reads the host's JSON on stdin)
 
 Set VAULT_ROOT to point at a vault; otherwise the nearest vault.yaml above the current directory is used,
 else the default vault that init, install --global or schedule --install recorded.
 VAULT_OFF=1 turns every hook off. VAULT_RECALL=off turns off only recall. VAULT_RULES=off turns off standing rules.
-VAULT_SERVED=off turns off the per-turn "served" line.
+VAULT_SERVED=off turns off the per-turn "served" line. VAULT_COMPACTION=off turns off the compaction protection.
 `;
 
 function readStdin() {
@@ -168,6 +173,32 @@ switch (cmd) {
     const exclude = process.env.CODEX_THREAD_ID || process.env.CLAUDE_CODE_SESSION_ID;
     const rows = recent({ root, config, k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude, excludeHost });
     process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : render(rows, { days: days ? Number(days) : 3 }) + '\n');
+    break;
+  }
+  case 'recall': {
+    const id = option(args, '--session');
+    const json = !!flag(args, '--json');
+    const limit = option(args, '--limit');
+    const query = args.join(' ').trim();
+    if (!id || !query) {
+      process.stderr.write('usage: the-vault recall --session <id> "<terms>" [--limit N] [--json]\n(for your other recent sessions, use `the-vault recent`)\n');
+      process.exit(2);
+    }
+    const file = findSession(projectsDir(), id);
+    if (!file) {
+      process.stderr.write(`no single transcript for session "${id}" under ${projectsDir()} (give the full id, or 8+ characters that match one)\n`);
+      process.exit(1);
+    }
+    const sid = path.basename(file, '.jsonl');
+    const root = findRoot(process.cwd());
+    const ids = privateIds(process.env, root ? loadConfig(root) : undefined);
+    if (!ids || (privateId(ids, 'claude', sid) && sid !== process.env.CLAUDE_CODE_SESSION_ID)) {
+      process.stderr.write('that session is private (private-sessions.txt); only the session itself can recall it\n');
+      process.exit(1);
+    }
+    const rows = recallSession(file, query, { limit: limit ? Number(limit) : 20, cwd: process.cwd() });
+    const t = loadTranscript(file);
+    process.stdout.write(json ? JSON.stringify(rows, null, 2) + '\n' : renderRecall(file, rows, query, t ? t.boundaries.length : 0));
     break;
   }
   case 'tick': {

@@ -32,6 +32,7 @@ An agent's context is small and forgets between sessions. The-vault keeps knowle
 | [rules.md](rules.md) | Standing rules shown at the moment they apply, promoted from your corrections by the tick | Telling the agent the same thing twice |
 | [routes.md](routes.md) | A connected (MCP) tool that fails in a known way is marked down until reset; the way around is shown and later calls are denied | A session blocked on a tool a CLI could replace |
 | [schedule.md](schedule.md) | Installs the daily run: launchd, systemd or cron | A loop that stops when you forget |
+| [compaction.md](compaction.md) | A facts ledger for the summarizer, what the summary dropped put back after it, and warnings on outward writes that name something never read | A fact read before a compaction replaced by a guess after it |
 | [lint.md](lint.md) | `the-vault lint` checks structure, links, orphans, staleness | Knowledge that quietly rots or becomes unreachable |
 
 See [Agent hosts](hosts.md) for Claude Code and Codex setup, transcript privacy and compatibility. The [hook contract](hooks-contract.md) describes the events and their limits.

@@ -41,6 +41,8 @@ test('reinstall is idempotent and leaves unrelated events alone', () => {
   assert.deepEqual(commands(s, 'Stop'), ['my-stop', 'the-vault hook stop']);
   assert.equal(commands(s, 'SessionStart').length, 1);
   assert.equal(commands(s, 'PreToolUse').length, 1);
+  assert.deepEqual(commands(s, 'PreCompact'), ['the-vault hook pre-compact']);
+  assert.deepEqual(commands(s, 'PostCompact'), ['the-vault hook post-compact']);
 });
 
 import { installGlobalHooks, removeGlobalHooks } from '../src/install.js';

@@ -26,6 +26,19 @@ export function parseTypes(v) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * Read by Claude Code's summarizer when it compacts a session (docs/spec/compaction.md). Copy it into
+ * ~/.claude/CLAUDE.md to cover sessions outside the vault.
+ */
+export const COMPACT_INSTRUCTIONS = `## Compact Instructions
+
+When you summarize this conversation, include a section titled "Facts ledger":
+- Each system, service, dependency, data store and ID (issue, pull request, commit, URL) the session worked with, spelled exactly as it appeared in what was read, followed by what it is and where it was seen (file and line, vault page, URL or command).
+- What the user decided, approved or ruled out, quoted.
+- The files, vault pages and links that were opened, by path or URL.
+Keep names as names. "The database" or "the cloud provider" does not replace what something is called. If a detail was not in the conversation, leave it out.
+`;
+
 function templates({ name, types, date }) {
   const starterType = types.includes('concept') ? 'concept' : types[0];
   return {
@@ -123,7 +136,8 @@ Rules:
 7. When the user tells you something to keep, or shares material, run \`the-vault stage --name <slug> --stdin\` (text on stdin). It is routed to \`raw/\` and placed on a page automatically. Never write into \`raw/\` by hand.
 
 Layout: \`inbox/\` staged notes, \`raw/\` sources (\`raw/session-knowledge/\` is read from your sessions), \`wiki/\` pages, \`index.md\` catalog, \`hot.md\` active items, \`log.md\` history, \`vault.yaml\` config. Run \`the-vault lint\` before finishing.
-`,
+
+${COMPACT_INSTRUCTIONS}`,
     '.gitignore': `.the-vault/
 .DS_Store
 node_modules/
