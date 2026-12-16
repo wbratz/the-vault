@@ -207,7 +207,7 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 | | | |
 |---|---|---|
 | 🧠 | **[Learn](docs/spec/learn.md)** | Reads finished sessions into quote-verified knowledge. If the session changed its mind, only the final decision is kept. |
-| 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" lands in `inbox/`, is routed to `raw/`, and is searchable at once. |
+| 📥 | **[Inbox](docs/spec/inbox.md)** | "Remember this" is saved as a note, filed with your other sources, and is searchable at once. |
 | 🧑‍🏫 | **[Lessons](docs/spec/lessons.md)** | Your corrections are mined from sessions, judged, and queued as proposals. |
 | ⏪ | **[Recall](docs/spec/recall.md)** | "What did we just talk about?" answered from your newest other sessions. No setup, no model. |
 
@@ -215,18 +215,18 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 
 | | | |
 |---|---|---|
-| 📌 | **[Integrate](docs/spec/integrate.md)** | Places facts on the right page. Code supplies the provenance, authority is set per page type, and a new page needs two sources. |
+| 📌 | **[Integrate](docs/spec/integrate.md)** | Adds each new fact to the page it belongs on, with where it came from. You choose which kinds of page it may change on its own. A new page needs two separate sources. |
 | 🔗 | **[Cohesion](docs/spec/cohesion.md)** | Related pages get See-also links. A contradiction is filed only when both quotes are really on their pages. |
 | 🗂️ | **[Ontology](docs/spec/ontology.md)** | A shared vocabulary: a page is found by another name for the same thing, and a project is shown the pages that apply to it. |
-| 🧾 | **[Provenance](docs/spec/provenance.md)** | Raw is append-only. Claims end with `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
-| 🔎 | **[Search](docs/spec/search.md) · [Lint](docs/spec/lint.md)** | Ranked search that says so on a miss. Lint checks frontmatter, links, raw immutability, orphans and staleness. |
-| 🔁 | **[Tick](docs/spec/tick.md)** | The whole loop: learn, route, integrate, lessons, tags, cohesion, rules, hot.md, commit. Daily, plus a session-start self-heal. |
+| 🧾 | **[Provenance](docs/spec/provenance.md)** | Saved sources are never edited. Every claim ends with where it came from: `[code:]`, `[measured:]`, `[doc:]`, `[said:]` or `[inferred]`. |
+| 🔎 | **[Search](docs/spec/search.md) · [Lint](docs/spec/lint.md)** | Ranked search that tells you when it found nothing. Lint checks each page's header fields, broken links, edited sources, pages nothing links to, and pages gone stale. |
+| 🔁 | **[Tick](docs/spec/tick.md)** | Runs the whole loop once a day: learn, file notes, place facts, lessons, tags, links, rules, refresh the "what's active" page, commit. If a day was missed (laptop asleep), the next session start runs it. |
 
 **Deliver**
 
 | | | |
 |---|---|---|
-| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a small pointer list, not the pages. The agent opens what it needs. |
+| 🧭 | **[Router](docs/spec/router.md)** | A session starts with a short list of where to look, not the pages themselves. The agent opens what it needs. |
 | 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit or command gets that section, once; `deliver="before"` stops the call and shows it first. |
 | 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, shown at the moment it applies. |
 | 🗜️ | **[Compaction](docs/spec/compaction.md)** | A facts ledger for the summarizer, dropped names put back, and warnings on writes that name something never read. |
@@ -237,12 +237,12 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 
 ## Safe to leave running
 
-- **Scoped.** Automatic learning starts at the first-run date or `session_knowledge.since`. Codex also requires activation. Limit projects with `session_knowledge.repos` and keep private IDs in `~/.config/the-vault/private-sessions.txt`. The existing Claude list still applies.
+- **Scoped.** Automatic learning reads only sessions from the day you set it up (or from `session_knowledge.since`). Codex sessions also need capture turned on. Limit it to some projects with `session_knowledge.repos`. Keep a session out by listing its ID in `~/.config/the-vault/private-sessions.txt` (`~/.claude/private-sessions.txt` is read too).
 - **Quote-checked.** The model proposes; code verifies. A fact whose quote isn't in the transcript is dropped.
-- **Hardened writes.** Model text can't forge page markers or links, and a bullet the facts don't support is dropped.
-- **Narrow commits.** The loop commits only knowledge files, by pathspec. Anything else you had staged stays staged.
+- **Model text can't take over a page.** It can't fake the vault's own page markers or links, and a line the facts don't support is dropped.
+- **Narrow commits.** The loop commits only the vault's knowledge files, named one by one. Anything else you had staged is left alone.
 - **Rules it adds itself are listed.** The loop can turn a lesson into a standing rule with no one approving it, when the same correction came up in two sessions (or you logged it with `the-vault lesson`) and a model check finds no conflict with your pages or live rules. Each is listed in `rules/applied.md`. `the-vault rules remove <id>` drops it; `rules.promote: false` keeps the register hand-written.
-- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the self-heal, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the catch-up run at session start, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
