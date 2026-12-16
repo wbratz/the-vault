@@ -80,8 +80,10 @@ export function repoAllowed(host, cwd, config) {
 export function captureReady(config) {
   const repos = config?.codex?.repos;
   // A relative allowlist would change scope with the working directory of each global hook.
+  // On Windows a leading slash alone still depends on the caller's current drive.
   return config?.codex?.capture === true && validList(repos) && repos.length > 0 &&
-    repos.every((r) => path.isAbsolute(r) || /^~[\\/]/.test(r));
+    repos.every((r) => /^~[\\/]/.test(r) ||
+      (path.isAbsolute(r) && (process.platform !== 'win32' || path.parse(r).root.length > 1)));
 }
 
 /** Fail closed if local activation state cannot be persisted or parsed. */

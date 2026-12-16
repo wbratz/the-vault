@@ -374,12 +374,18 @@ test('unified exec transcripts use cmd and still filter credentials', () => {
 
 test('Codex capture requires a stable allowlist and honors qualified and shared skip IDs', () => {
   const s = setup();
-  rollout(s);
+  // path.relative(checkout, temp) can return an absolute path on a different Windows drive.
+  rollout(s, ID, { cwd: process.cwd() });
   claude(s);
   const sessions = () => catalog(s.root, s.config, { env: s.env }).map((x) => x.host);
-  s.config.codex.repos = [path.relative(process.cwd(), s.cwd)];
+  s.config.codex.repos = ['.'];
   assert.deepEqual(sessions(), ['claude']);
-  s.config.codex.repos = [s.cwd];
+  if (process.platform === 'win32') {
+    s.config.codex.repos = ['\\'];
+    assert.deepEqual(sessions(), ['claude']);
+  }
+  s.config.codex.repos = [process.cwd()];
+  assert.deepEqual(sessions().sort(), ['claude', 'codex']);
   s.config.session_knowledge.private = ['codex:' + ID];
   assert.deepEqual(sessions(), ['claude']);
   s.config.session_knowledge.private = [];
