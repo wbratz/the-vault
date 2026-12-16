@@ -99,6 +99,15 @@ test('ledger: names from tool results and the user, not from the agent, listings
   assert.ok(names.includes('1234abc'), 'a short SHA from git output, keyed by 7 characters');
 });
 
+test('ledger: a line-number gutter from the Read tool is not part of a quote', () => {
+  const root = vault();
+  const config = loadConfig(root);
+  const { file } = transcript([R.use('g', 'Read', { file_path: '/work/shop/a.yaml' }), R.result('g', '     1\tservice: x\n     2\tvector_store: quiverdb')]);
+  const t = loadTranscript(file);
+  const q = buildLedger(t, 0, t.lines.length, vocabularyFor(root, config), config, '/work/shop').entries.find((e) => e.term === 'quiverdb');
+  assert.equal(q.quote, 'vector_store: quiverdb');
+});
+
 test('ledger: an ls listing and a dense name list are not reads', () => {
   const root = vault();
   const config = loadConfig(root);

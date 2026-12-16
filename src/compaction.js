@@ -480,7 +480,8 @@ export function buildLedger(t, from, to, vocab, config, cwd) {
   for (const ev of ctx.evidence) {
     if (hasSecret(ev.text.slice(0, RESULT_CHARS))) continue;
     if (isListing(ev, routerPages)) continue;
-    const text = ev.text.length > RESULT_CHARS ? ev.text.slice(0, RESULT_CHARS) : ev.text;
+    let text = ev.text.length > RESULT_CHARS ? ev.text.slice(0, RESULT_CHARS) : ev.text;
+    if (ev.tool === 'Read') text = text.replace(/^ *\d+[\t→]/gm, ''); // the Read tool's line-number gutter
     const lines = text.split('\n');
     const found = [];
     const distinct = new Set();

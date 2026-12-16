@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-16)
+
+The first npm release since 0.6.0. It adds compaction protection and includes everything in 0.7.0-rc.1 below, which was never published.
 
 ### Compaction protection
 
