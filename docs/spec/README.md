@@ -1,4 +1,4 @@
-# Spec (v0.7 release candidate)
+# Spec (v0.7)
 
 What the-vault does, one page per mechanism. Written before the code; where the code and a page disagree, fix one of them and say which.
 

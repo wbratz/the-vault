@@ -58,12 +58,13 @@ flowchart LR
 1. **Learn.** A finished session is read whole. Decisions, gotchas, conventions and how-to-run-it are kept, each with your exact words. Code checks every quote against the transcript and drops anything with no reason, anything that is only status, and anything a later turn reversed.
 2. **Place.** New facts are added to the wiki page they belong on, with a source tag. Pages that need a human's judgment are left for you. A new page appears only after two independent sources.
 3. **Deliver.** The next session starts with a short pointer list. Your messages bring the standing rules that apply, and "what did we just talk about?" is answered from your other sessions. An edit or command a rule covers gets that rule with its result, or is stopped first so the agent reads it (`deliver="before"`). A connected (MCP) tool that fails in a known way gets the way around it.
+4. **Survive compaction.** When Claude Code summarizes a long session, the summarizer is handed the names the session read, and what it drops is put back with the line it was read on ([compaction](docs/spec/compaction.md)).
 
 Say "remember that staging uses port 5433" in any session and it is filed. Ask for it in a fresh session and it is found.
 
 ## Try it
 
-Requires Node 20 or newer and has no runtime dependencies. Claude Code is the default host. This release candidate includes experimental [Codex support](#codex).
+Requires Node 20 or newer and has no runtime dependencies. Claude Code is the default host. This release includes experimental [Codex support](#codex).
 
 ### Claude Code
 
@@ -84,7 +85,7 @@ the-vault doctor     # hooks, schedule, the claude command, git, last run
 
 ### Codex
 
-To try the release candidate from this checkout, run `npm install -g .` at the repository root. If you already have a vault, skip the first command below.
+Install it globally (`npm i -g the-vault`). If you already have a vault, skip the first command below.
 
 ```bash
 the-vault init ~/my-vault
@@ -171,7 +172,7 @@ Recall reads local Claude Code transcripts and eligible Codex sessions. Hook sta
 
 ## Status
 
-v0.7.0-rc.1 includes experimental Codex support. Live patch denial and end-to-end learning still need verification. See the [changelog](CHANGELOG.md) for Claude compatibility changes and the [implementation report](docs/v007-implementation-report.md) for test results.
+v0.7.0 adds compaction protection (the names a long session read are kept when Claude Code summarizes it) and experimental Codex support. On Codex, live patch denial and end-to-end learning still need verification. See the [changelog](CHANGELOG.md) for Claude compatibility changes and the [implementation report](docs/v007-implementation-report.md) for test results.
 
 ## Related
 
