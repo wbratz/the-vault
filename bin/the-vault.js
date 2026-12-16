@@ -32,8 +32,9 @@ import { elsewhereCommand } from '../src/elsewhere.js';
 import { pageIndex } from '../src/integrate.js';
 import readline from 'node:readline/promises';
 import { findSession, recallSession, renderRecall, loadTranscript } from '../src/compaction.js';
+import { sessionsDir as codexSessions } from '../src/hosts/codex.js';
 import { projectsDir } from '../src/hosts/claude.js';
-import { privateIds, privateId } from '../src/hosts/index.js';
+import { privateIds, privateId, captureReady, catalog } from '../src/hosts/index.js';
 
 const HELP = `the-vault <command>
 
@@ -184,15 +185,31 @@ switch (cmd) {
       process.stderr.write('usage: the-vault recall --session <id> "<terms>" [--limit N] [--json]\n(for your other recent sessions, use `the-vault recent`)\n');
       process.exit(2);
     }
-    const file = findSession(projectsDir(), id);
-    if (!file) {
-      process.stderr.write(`no single transcript for session "${id}" under ${projectsDir()} (give the full id, or 8+ characters that match one)\n`);
+    const root = findRoot(process.cwd());
+    const rconfig = root ? loadConfig(root) : undefined;
+    // Codex rollouts are read only with Codex capture opted in, as for learning and recall.
+    const codexOk = captureReady(rconfig);
+    const claudeFile = findSession(projectsDir(), id);
+    // A Codex rollout is found through the same catalog as learning and recall: allowlist, activation cutoff,
+    // headless, subagent and fork exclusions, private ids.
+    const want = String(id).replace(/^codex[-:]/, '');
+    const codexHits = codexOk && root && want.length >= 8 ? catalog(root, rconfig, { host: 'codex', only: 'codex:' + want, purpose: 'recall' }) : [];
+    const codexExact = codexHits.filter((h) => h.sessionId === want);
+    const codexFile = (codexExact.length === 1 ? codexExact[0] : codexHits.length === 1 ? codexHits[0] : null)?.file || null;
+    if (claudeFile && codexFile) {
+      process.stderr.write(`"${id}" matches a Claude Code session and a Codex session; give more characters\n`);
       process.exit(1);
     }
-    const sid = path.basename(file, '.jsonl');
-    const root = findRoot(process.cwd());
-    const ids = privateIds(process.env, root ? loadConfig(root) : undefined);
-    if (!ids || (privateId(ids, 'claude', sid) && sid !== process.env.CLAUDE_CODE_SESSION_ID)) {
+    const file = claudeFile || codexFile;
+    if (!file) {
+      process.stderr.write(`no single transcript for session "${id}" under ${projectsDir()}${codexOk ? ' or ' + codexSessions() : ''} (give the full id, or 8+ characters that match one)\n`);
+      process.exit(1);
+    }
+    const host = claudeFile ? 'claude' : 'codex';
+    const sid = host === 'claude' ? path.basename(file, '.jsonl') : file.match(/([0-9a-f-]{36})\.jsonl$/i)[1];
+    const ids = privateIds(process.env, rconfig);
+    const self = host === 'claude' ? process.env.CLAUDE_CODE_SESSION_ID : process.env.CODEX_THREAD_ID;
+    if (!ids || (privateId(ids, host, sid) && sid !== self)) {
       process.stderr.write('that session is private (private-sessions.txt); only the session itself can recall it\n');
       process.exit(1);
     }

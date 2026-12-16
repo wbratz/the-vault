@@ -38,3 +38,11 @@ What the-vault relies on, checked against https://code.claude.com/docs/en/hooks 
 ## Codex command hooks
 
 Pass `--host codex` to the same CLI. `SessionStart`, `UserPromptSubmit` and supported tool hooks emit native `hookSpecificOutput` context. A before-trigger uses `PreToolUse.permissionDecision: "deny"` and a cited reason. `PostToolUse` uses the documented event shape and observes only structured MCP outcomes. Stop emits a `systemMessage` from that turn's delivery metadata or `{}`. It does not request continuation. See [Agent hosts](hosts.md) and the [Codex hooks contract](https://learn.chatgpt.com/docs/hooks).
+
+| Codex fact | Status |
+|---|---|
+| PreCompact and PostCompact input: `session_id`, `transcript_path`, `cwd`, `trigger` (`manual`, `auto`), `turn_id`, `model`, optional `agent_id`/`agent_type`. No summary field | schema text (`codex-rs/hooks/schema/generated`), 2026-12-16; not checked live |
+| PreCompact and PostCompact output: only `continue`, `stopReason`, `suppressOutput`, `systemMessage`; no `additionalContext` | schema text, 2026-12-16; not checked live |
+| SessionStart `source` is one of `startup`, `resume`, `clear`, `compact`, `fork`; its output takes `hookSpecificOutput.additionalContext` | schema text, 2026-12-16; not checked live |
+| A compaction is written to the rollout as one `{"type":"compacted","payload":{"message":..., "replacement_history":[...]}}` record; PreCompact runs before the summary is built, PostCompact after the `compacted` item is created, and only when compaction succeeded | source text (`codex-rs/history`, `codex-rs/core/src/compact.rs`), 2026-12-16; not checked live |
+| A remote compaction leaves `message` empty; `replacement_history` holds the kept developer and user messages and a `{"type":"compaction","encrypted_content":...}` item with the summary | a real Codex 0.145.0 (`codex-tui`) rollout, all 7 compactions, read 2026-12-16 |

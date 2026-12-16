@@ -13,7 +13,7 @@ Claude Code replaces a long session with a summary the model writes. A name the 
 - `the-vault recall --session <id> "<terms>"` searches one session's own tool results across its compactions.
 - Every layer logs to `compaction.jsonl` in the state folder, including how much of the ledger each summary kept.
 - New hooks: PreCompact and PostCompact. Re-run `the-vault install` (or `install --global`) to add them; `doctor` warns while PreCompact is missing. `VAULT_COMPACTION=off` or `compaction.exclude: true` turns it off.
-- Codex is not wired: its PreCompact output cannot add instructions. See [Agent hosts](docs/spec/hosts.md).
+- Codex, with capture opted in: PreCompact saves the ledger (Codex hook output cannot add instructions to the summary), PostCompact reads the rollout's `compacted` record (when Codex keeps the summary encrypted, only the plain messages it kept are compared, and the restore says so), SessionStart (`compact`) puts back what it dropped, outward writes are checked, and `recall --session` finds rollouts. `install --host codex` adds PreCompact and PostCompact. Checked against Codex's schemas and source, not live.
 
 ## 0.7.0-rc.1
 
