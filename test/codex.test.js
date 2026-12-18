@@ -526,6 +526,23 @@ test('custom Codex launchers can be reinstalled and removed without touching sim
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), existing);
 });
 
+test('Codex upgrade enables the SessionStart context budget and keeps its compaction matcher', () => {
+  const s = setup();
+  const file = path.join(s.env.CODEX_HOME, 'hooks.json');
+  const opts = { env: s.env, global: true };
+  const original = { matcher: '^(startup|resume|clear|compact)$', hooks: [
+    { type: 'command', command: 'the-vault hook session-start --host codex', timeout: 15 },
+    { type: 'command', command: 'custom-session-start', additionalContextLimit: 1000 },
+  ] };
+  fs.writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [original] } }));
+  assert.equal(configureCodexHooks(s.cwd, 'the-vault', opts).changed, true);
+  assert.equal(configureCodexHooks(s.cwd, 'the-vault', opts).changed, false);
+  const installed = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.SessionStart[0];
+  assert.match('compact', new RegExp(installed.matcher));
+  assert.match('resume', new RegExp(installed.matcher));
+  assert.deepEqual(installed.hooks, [{ ...original.hooks[0], additionalContextLimit: 9500 }, original.hooks[1]]);
+});
+
 test('A43–A47: installation preserves settings and doctor distinguishes duplicate configuration from trust', () => {
   const s = setup();
   const global = path.join(s.env.CODEX_HOME, 'hooks.json');
