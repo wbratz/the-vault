@@ -8,6 +8,7 @@ import { writeAtomic } from './delivery.js';
 import { INJECTED, MAX_FILE_BYTES } from './hosts/claude.js';
 import { turnOf } from './hosts/codex.js';
 import { hasSecret } from './privacy.js';
+import { lookupWriter, lookupOff, LOOKUP_VERSION } from './lookup.js';
 
 /**
  * Compaction protection (docs/spec/compaction.md). Claude Code replaces a long session with a model-written summary;
@@ -120,17 +121,16 @@ function typedText(o) {
 }
 
 /**
- * @typedef {{line: number, kind: 'tool'|'user'|'file', tool: string, input: any, text: string}} Evidence
- * @typedef {{line: number, name: string, input: any}} Use
- * Parse transcript lines (from, to] (1-based, inclusive of `to`).
- * @returns {{evidence: Evidence[], uses: Map<string, Use>, written: {line: number, text: string}[], summaries: {line: number, text: string}[]}}
+ * @typedef {{line: number, type: 'user'|'assistant'|'tool_use'|'tool_result'|'file'|'summary'|'boundary', text?: string, id?: string, name?: string, input?: any, encrypted?: boolean}} Event
+ * The records of transcript lines (from, to] (1-based, inclusive of `to`) as events, oldest first: what the user typed,
+ * the agent's text, tool calls, tool results, attached files, compaction boundaries and their summaries. This is the one
+ * reader of transcript records for both hosts; the ledger (parseRange) and the readable copy (lookup.js) are built on it.
+ * A tool result carries the name and input of its call. Sidechain records, harness meta and injected messages are left out.
+ * @param {{format: 'claude'|'codex', lines: string[]}} t @param {(e: Event) => void} fn
  */
-export function parseRange(t, from = 0, to = t.lines.length) {
-  if (t.format === 'codex') return parseCodexRange(t, from, to);
-  const evidence = [];
+export function eachEvent(t, from = 0, to = t.lines.length, fn) {
+  if (t.format === 'codex') return eachCodexEvent(t, from, to, fn);
   const uses = new Map();
-  const written = [];
-  const summaries = [];
   for (let i = Math.max(0, from); i < Math.min(to, t.lines.length); i++) {
     const l = t.lines[i];
     if (!l || l.startsWith('{"type":"api-request') || l.startsWith('{"type":"file-history')) continue;
@@ -145,16 +145,21 @@ export function parseRange(t, from = 0, to = t.lines.length) {
     if (o.type === 'assistant') {
       for (const b of (o.message && Array.isArray(o.message.content) && o.message.content) || []) {
         if (!b) continue;
-        if (b.type === 'text' && b.text) written.push({ line: n, text: b.text });
+        if (b.type === 'text' && b.text) fn({ line: n, type: 'assistant', text: b.text });
         if (b.type === 'tool_use') {
-          uses.set(b.id, { line: n, name: b.name, input: b.input || {} });
-          written.push({ line: n, text: flatten(b.input).join('\n') });
+          const input = b.input || {};
+          uses.set(b.id, { name: b.name, input });
+          fn({ line: n, type: 'tool_use', id: b.id, name: b.name, input });
         }
       }
       continue;
     }
+    if (o.type === 'system' && o.subtype === 'compact_boundary') {
+      fn({ line: n, type: 'boundary' });
+      continue;
+    }
     if (o.type === 'user' && o.isCompactSummary) {
-      summaries.push({ line: n, text: blockText(o.message && o.message.content) });
+      fn({ line: n, type: 'summary', text: blockText(o.message && o.message.content) });
       continue;
     }
     if (o.type === 'user' && Array.isArray(o.message && o.message.content)) {
@@ -163,20 +168,54 @@ export function parseRange(t, from = 0, to = t.lines.length) {
         if (!b || b.type !== 'tool_result') continue;
         anyResult = true;
         const use = uses.get(b.tool_use_id) || { name: '', input: {} };
-        const text = blockText(b.content).replace(REMINDER_RE, ' ');
-        if (text.trim()) evidence.push({ line: n, kind: 'tool', tool: use.name, input: use.input, text });
+        fn({ line: n, type: 'tool_result', id: b.tool_use_id, name: use.name, input: use.input, text: blockText(b.content).replace(REMINDER_RE, ' ') });
       }
       if (anyResult) continue;
     }
     if (o.type === 'attachment' && o.attachment && o.attachment.type === 'file') {
       const f = o.attachment.content && o.attachment.content.file;
-      if (f && typeof f.content === 'string') evidence.push({ line: n, kind: 'file', tool: 'attachment', input: { file_path: f.filePath || o.attachment.filename }, text: f.content });
+      if (f && typeof f.content === 'string') fn({ line: n, type: 'file', name: 'attachment', input: { file_path: f.filePath || o.attachment.filename }, text: f.content });
       continue;
     }
     const typed = typedText(o);
-    if (typed) evidence.push({ line: n, kind: 'user', tool: '', input: {}, text: typed });
+    if (typed) fn({ line: n, type: 'user', text: typed });
   }
-  return { evidence, uses, written, summaries };
+}
+
+/**
+ * @typedef {{line: number, kind: 'tool'|'user'|'file', tool: string, input: any, text: string}} Evidence
+ * @typedef {{line: number, name: string, input: any}} Use
+ * Parse transcript lines (from, to] (1-based, inclusive of `to`).
+ * @returns {{evidence: Evidence[], uses: Map<string, Use>, written: {line: number, text: string}[], summaries: {line: number, text: string, encrypted?: boolean}[]}}
+ */
+export function parseRange(t, from = 0, to = t.lines.length) {
+  const c = rangeCollector();
+  eachEvent(t, from, to, c.add);
+  return c.result();
+}
+
+/**
+ * parseRange's accumulator, for a caller that runs eachEvent once for several consumers (preCompact). Evidence is what
+ * the session read: a Codex command's own output (`unseen`) is not, since the model saw only what its script returned.
+ */
+export function rangeCollector() {
+  const evidence = [];
+  const uses = new Map();
+  const written = [];
+  const summaries = [];
+  const add = (e) => {
+    if (e.unseen) return;
+    if (e.type === 'assistant') written.push({ line: e.line, text: e.text });
+    else if (e.type === 'tool_use') {
+      uses.set(e.id, { line: e.line, name: e.name, input: e.input });
+      written.push({ line: e.line, text: flatten(e.input).join('\n') });
+    } else if (e.type === 'tool_result') {
+      if (e.text.trim()) evidence.push({ line: e.line, kind: 'tool', tool: e.name, input: e.input, text: e.text });
+    } else if (e.type === 'file') evidence.push({ line: e.line, kind: 'file', tool: 'attachment', input: e.input, text: e.text });
+    else if (e.type === 'user') evidence.push({ line: e.line, kind: 'user', tool: '', input: {}, text: e.text });
+    else if (e.type === 'summary') summaries.push(e.encrypted === undefined ? { line: e.line, text: e.text } : { line: e.line, text: e.text, encrypted: e.encrypted });
+  };
+  return { add, result: () => ({ evidence, uses, written, summaries }) };
 }
 
 // `exec` is code mode (JavaScript that calls tools), not a shell.
@@ -224,12 +263,34 @@ function codexOutput(o) {
   return '';
 }
 
-/** parseRange for a Codex rollout: tool outputs and the user's messages are evidence; a `compacted` record is a summary. */
-function parseCodexRange(t, from, to) {
-  const evidence = [];
+// Characters of a command's output looked for in another record, to tell a copy of the same output from new output.
+const PROBE = 200;
+const PROBE_MIN = 8;
+const COPY_SLACK = 400; // a wrapper's own text around a copied output (wall time, chunk id, exit code)
+
+/** True when `text` holds the start of `output`, as written or JSON-escaped (a code-mode wrapper's JSON result). */
+function holds(text, output) {
+  const probe = output.trim().slice(0, PROBE);
+  if (probe.length < PROBE_MIN) return false;
+  return text.includes(probe) || text.includes(JSON.stringify(probe).slice(1, -1));
+}
+
+/**
+ * eachEvent for a Codex rollout: a `compacted` record is a boundary and its summary; a prompt recorded twice is one.
+ * In code mode (Codex 0.166) the model runs shell commands inside its `exec` tool: the tool's output holds only what
+ * the script returned (`{"exit_code":0}`), and what the command printed is in an `item_completed` event whose item is
+ * a `CommandExecution` (`command`, `aggregated_output`). That event is a tool result of its own, a Bash call with the
+ * command, marked `unseen`: it is the record of what ran, not what the model read. A record that only repeats another
+ * one's output, before or after it, is marked `copy`: the readable copy shows it once, the ledger reads tool outputs.
+ */
+function eachCodexEvent(t, from, to, fn) {
   const uses = new Map();
-  const written = [];
-  const summaries = [];
+  let lastRead = null; // the last tool result or user message: a prompt can be recorded twice in a row
+  const outputs = []; // the last few tool outputs and command outputs, for the copy check
+  const seen = (kind, text) => {
+    outputs.push([kind, text]);
+    if (outputs.length > 8) outputs.shift();
+  };
   for (let i = Math.max(0, from); i < Math.min(to, t.lines.length); i++) {
     const l = t.lines[i];
     if (!l) continue;
@@ -243,41 +304,59 @@ function parseCodexRange(t, from, to) {
     const n = i + 1;
     const p = o.payload;
     if (o.type === 'compacted') {
+      fn({ line: n, type: 'boundary' });
       // Codex writes the summary text into `message`, or (remote compaction) leaves it empty and keeps the summary
       // encrypted in `replacement_history`. Then only the plain messages it kept can be compared.
       const message = p && typeof p.message === 'string' ? p.message : '';
       const history = (p && Array.isArray(p.replacement_history) && p.replacement_history) || [];
-      if (message.trim()) summaries.push({ line: n, text: message });
+      if (message.trim()) fn({ line: n, type: 'summary', text: message });
       else if (history.length) {
         const kept = history.map((h) => h && (h.payload || h)).filter((h) => h && h.type === 'message' && h.role !== 'developer').map((h) => flatten(h.content).join('\n'));
-        summaries.push({ line: n, text: kept.join('\n'), encrypted: history.some((h) => h && (h.payload || h).type === 'compaction') });
+        fn({ line: n, type: 'summary', text: kept.join('\n'), encrypted: history.some((h) => h && (h.payload || h).type === 'compaction') });
       }
       continue;
     }
     if (o.type === 'response_item' && p) {
       if (p.type === 'function_call' || p.type === 'custom_tool_call') {
         const u = codexUse(p);
-        uses.set(p.call_id, { line: n, ...u });
-        written.push({ line: n, text: flatten(u.input).join('\n') });
+        uses.set(p.call_id, u);
+        fn({ line: n, type: 'tool_use', id: p.call_id, name: u.name, input: u.input });
       } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
         const use = uses.get(p.call_id) || { name: '', input: {} };
         const text = codexOutput(p.output);
-        if (text.trim()) evidence.push({ line: n, kind: 'tool', tool: use.name, input: use.input, text });
+        const copy = outputs.some(([kind, out]) => kind === 'command' && text.length <= out.length + COPY_SLACK && holds(text, out));
+        seen('tool', text);
+        fn({ line: n, type: 'tool_result', id: p.call_id, name: use.name, input: use.input, text, ...(copy ? { copy } : {}) });
+        if (text.trim()) lastRead = null;
       } else {
         const turn = turnOf(o);
-        if (turn && turn.role === 'assistant') written.push({ line: n, text: turn.text });
+        if (turn && turn.role === 'assistant') {
+          lastRead = null;
+          fn({ line: n, type: 'assistant', text: turn.text });
+        }
       }
+      continue;
+    }
+    const item = o.type === 'event_msg' && p && p.type === 'item_completed' ? p.item : null;
+    if (item && item.type === 'CommandExecution' && typeof item.aggregated_output === 'string') {
+      const text = item.aggregated_output;
+      if (!text.trim()) continue;
+      const copy = outputs.some(([kind, out]) => kind === 'tool' && out.length <= text.length + COPY_SLACK && holds(out, text));
+      seen('command', text);
+      fn({ line: n, type: 'tool_result', id: item.id, name: 'Bash', input: { command: shellText(item.command) }, text, unseen: true, ...(copy ? { copy } : {}) });
       continue;
     }
     const turn = turnOf(o);
     if (!turn) continue;
     if (turn.role === 'user') {
-      // One prompt can be recorded twice (event_msg.user_message and item_completed.UserMessage).
-      const last = evidence[evidence.length - 1];
-      if (!(last && last.kind === 'user' && last.text === turn.text)) evidence.push({ line: n, kind: 'user', tool: '', input: {}, text: turn.text });
-    } else written.push({ line: n, text: turn.text });
+      if (lastRead === turn.text) continue;
+      lastRead = turn.text;
+      fn({ line: n, type: 'user', text: turn.text });
+    } else {
+      lastRead = null; // a prompt's two records are back to back: the same short reply after an answer is a new one
+      fn({ line: n, type: 'assistant', text: turn.text });
+    }
   }
-  return { evidence, uses, written, summaries };
 }
 
 /** Every string value of a JSON-like value, keys left out. A string that is itself JSON is opened too. */
@@ -464,8 +543,7 @@ export function sourceOf(ev, cwd) {
  * The facts ledger of transcript lines (from, to]: vault terms, IDs, URLs and files the session read there.
  * @returns {{entries: any[]}}
  */
-export function buildLedger(t, from, to, vocab, config, cwd) {
-  const ctx = parseRange(t, from, to);
+export function buildLedger(t, from, to, vocab, config, cwd, ctx = parseRange(t, from, to)) {
   const routerPages = routerPagesOf(config);
   const m = vocab.matcher;
   const entries = new Map();
@@ -614,10 +692,43 @@ export function logEvent(env, row) {
 export function preCompact(input, file, root, config, env) {
   const t = loadTranscript(file);
   if (!t) return '';
-  const from = t.boundaries.length ? t.boundaries[t.boundaries.length - 1] : 0;
-  const vocab = vocabularyFor(root, config);
-  const ledger = buildLedger(t, from, t.lines.length, vocab, config, input.cwd);
   const sid = input.session_id || path.basename(file, '.jsonl');
+  const from = t.boundaries.length ? t.boundaries[t.boundaries.length - 1] : 0;
+  // One pass over the transcript feeds both the ledger (since the last boundary) and the readable copy of layer 6
+  // (lookup.js: from where its previous copy ended). The copy's own failure costs only that layer.
+  const lookupFailed = (e) => {
+    logEvent(env, { event: 'pre-compact-lookup', session: sid, lookup: LOOKUP_VERSION, note: 'failed: ' + String((e && e.code) || (e && e.message) || 'error').slice(0, 80) });
+    return null;
+  };
+  let look = null;
+  if (!lookupOff(config, env)) {
+    try {
+      look = lookupWriter(input, t, env);
+    } catch (e) {
+      look = lookupFailed(e);
+    }
+  }
+  const ctx = rangeCollector();
+  eachEvent(t, look ? Math.min(look.from, from) : from, t.lines.length, (e) => {
+    if (e.line > from) ctx.add(e);
+    if (look && e.line > look.from) {
+      try {
+        look.add(e);
+      } catch (err) {
+        look = lookupFailed(err);
+      }
+    }
+  });
+  if (look) {
+    try {
+      const w = look.finish();
+      logEvent(env, { event: 'pre-compact-lookup', session: sid, lookup: LOOKUP_VERSION, ...(w ? { n: w.n, chars: w.chars, tail_chars: w.tailChars, incremental: w.incremental, ms: w.ms } : { note: 'nothing to render' }) });
+    } catch (e) {
+      lookupFailed(e);
+    }
+  }
+  const vocab = vocabularyFor(root, config);
+  const ledger = buildLedger(t, from, t.lines.length, vocab, config, input.cwd, ctx.result());
   try {
     saveLedger(sid, { version: 1, transcript: file, segmentStart: from, segmentEnd: t.lines.length, created: new Date().toISOString(), entries: ledger.entries }, env);
   } catch {

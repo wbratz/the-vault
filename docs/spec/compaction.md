@@ -1,6 +1,6 @@
 # Compaction
 
-**Does:** keeps the names a long session read alive across a compaction. Before the summary is written it hands the summarizer a ledger of what the session read; after, it puts back what the summary dropped; and when the agent writes something outward (a pull request, an issue, an API call, a vault page) it points out names that were never read and shows what the session read about the subjects it names.
+**Does:** keeps a long session working across a compaction. Before the summary is written it hands the summarizer a ledger of what the session read and saves a readable copy of the whole session; after, it points the agent at that copy with a rule to search it, hands back the last few minutes of the session, and puts back the names the summary dropped; and when the agent writes something outward (a pull request, an issue, an API call, a vault page) it points out names that were never read and shows what the session read about the subjects it names.
 
 **Prevents:** an agent writing a guess where a fact used to be. Claude Code compacts a long session by replacing it with a summary the model writes. A fact the agent read in a tool result survives only if that summary keeps it. In the case this was built for, an agent read a service's vector store name six times. The summary described the service only by its cloud provider. Two minutes later the agent wrote the provider's search product, which it had never read anywhere, into production alerts. The summary listed the pages it had read and the transcript path, but nothing made the agent reopen them.
 
@@ -66,9 +66,46 @@ the-vault recall --session <id> "<terms>"
 
 Searches that session's own tool results and typed messages across every compaction, and prints matching lines with their transcript line numbers and which segment (before the first compaction, between the first and second, ...) they came from. A session id prefix of 8 or more characters is enough. A session in the private list is refused unless it is the current one.
 
+### 6. Hand back the session's own record
+
+**Prevents:** an agent that keeps the summary but loses what it was in the middle of. It redoes work already done, re-asks what the user settled, and acts on a decision that had changed since the summary's version of it. Layers 2-5 keep names alive; they do not bring back the newest state of the work.
+
+**PreCompact** renders the whole session up to now to readable text and saves it outside the vault:
+
+- `<state>/compact/<session>-<n>.txt`: every turn, prefixed `[L<line> <role>]`, where `<line>` is the transcript's own line number and the role is `user`, `assistant`, `tool call`, `tool result`, `file`, `summary` (`kept messages` when Codex keeps its summary encrypted) or `compaction`. Tool calls are clipped to 500 characters and tool results and attached files to 1,500; `<system-reminder>` blocks, thinking, harness meta messages and subagent records are left out; an entry that looks like it holds a credential is withheld. Earlier compactions appear as a marker followed by their summary.
+- `<state>/compact/<session>-<n>.tail.txt`: the last 4,500 characters or fewer of that text, starting at a turn.
+- `<state>/compact/<session>.json`: which pair is the latest.
+
+`n` is the session's compaction count once this one lands. The folder is `0700` and the files `0600`. `<state>` is the state folder (`VAULT_STATE_DIR`, default `~/.local/state/the-vault`). It reads the transcript with the same record reader as the ledger, for both hosts, in the same pass. A later compaction reuses the previous copy and renders only what came after it. The pointer is removed before rendering, so a failed write leaves none, and an earlier copy is never handed back as the latest. Files older than 14 days are deleted on the next PreCompact or scheduled run.
+
+**After the compaction**, SessionStart (source `compact`) adds, in this order:
+
+1. The lookup block, under 600 characters: the file's path and this rule: "Before you say you don't know something, ask the user for it, redo work, or rely on a detail you are unsure of, you must first Grep that file for it (Read around the hits)."
+2. The recent tail, under a one-line header saying it is the end of the session before the compaction.
+3. The dropped-names restore of layer 3, unchanged (on Claude Code it is usually still queued for the next event at this point).
+4. The router.
+
+The lookup block comes first, so a cut keeps it. The whole output is cut to 9,500 characters, under Claude Code's 10,000-character cap, from the end. On `--resume` (source `resume`) the lookup block is added for the latest compaction, and the tail only if nothing was typed after it. A copy made for an earlier compaction is never handed back as the latest one.
+
+**Why both parts**, measured on the author's own sessions (12 real compactions, replies judged blind):
+
+| After the compaction | Stale actions per reply |
+|---|---|
+| Summary alone | 0.50 |
+| Summary + the agent searching a readable copy of its transcript (stronger model) | 0.12 (recall of earlier details 72% → 99%) |
+| Summary + search rule + the recent tail handed back by code (both models) | 0.04–0.07 |
+
+- The rule's wording mattered: without the clauses "or rely on a detail you are unsure of" and "you must first", stale actions rose from 0.10 to 0.22.
+- On a weaker model the agent almost never chose to search (35 of 36 replies). Handing back the tail by code fixed that.
+- Replacing the summary with a structured card (goal, decisions, facts, done) drifted: 3.6 times the off-topic actions, and settled questions asked again. It was not built.
+- Searching the transcript by key words in code found the topic, not the newest state of it. It was not built either.
+- An injection of 4.9 KB at SessionStart (`compact`) reached the model whole after an automatic compaction with no new prompt, which is the common case (8 of 12 compactions continued on their own).
+
+**Off:** `VAULT_LOOKUP=off`, or `compaction: {lookup: false}` in `vault.yaml`, turns off this layer alone. Everything that turns off compaction protection turns it off too.
+
 ## Which sessions
 
-Only a Claude Code main session: a subagent's tool calls are skipped (its reads are in its own transcript), and so is a session listed in `private-sessions.txt` ([Agent hosts](hosts.md#private-sessions)), like recall. Transcripts are read only from Claude Code's projects folder.
+Only a Claude Code main session: a subagent's tool calls are skipped (its reads are in its own transcript), and so is a session listed in `private-sessions.txt` ([Agent hosts](hosts.md#private-sessions)), like recall. Transcripts are read only from Claude Code's projects folder. A private session gets no readable copy (layer 6).
 
 ## Recommended: compact later
 
@@ -76,11 +113,11 @@ On models with a 1M-token window, Claude Code's default compacts at about 367K t
 
 ## Log
 
-Every layer appends a row to `<state>/compaction.jsonl`: ledger size at PreCompact, how many entries each summary kept and dropped (and their names), when a restore was queued or shown, and each outward-write warning.
+Every layer appends a row to `<state>/compaction.jsonl`: ledger size at PreCompact, how many entries each summary kept and dropped (and their names), when a restore was queued or shown, and each outward-write warning. Layer 6 adds two rows, both with `lookup: "v1"`: `pre-compact-lookup` (compaction number, characters rendered, tail characters, whether it reused the previous copy, milliseconds; or the failure) and `session-start-lookup` (the size of each injected part as injected, after any cut: `lookup`, `tail`, `restore`, `router`, and the total; or a note when no copy matches the compaction).
 
 ## Codex
 
-Layers 3, 4 and 5 work on Codex. Layer 2 can only save the ledger, not hand it to the summarizer. All of it needs Codex capture opted in (`codex.capture` with a repository allowlist, [Agent hosts](hosts.md#enable-transcript-capture)), because it reads the session's rollout. Hook installation alone grants no transcript reads.
+Layers 3, 4, 5 and 6 work on Codex (for layer 6's delivery on Codex, see [Agent hosts](hosts.md)). Layer 2 can only save the ledger, not hand it to the summarizer. All of it needs Codex capture opted in (`codex.capture` with a repository allowlist, [Agent hosts](hosts.md#enable-transcript-capture)), because it reads the session's rollout. Hook installation alone grants no transcript reads.
 
 - **PreCompact** builds and saves the ledger and prints nothing. Codex's PreCompact output takes only `continue`, `stopReason`, `suppressOutput` and `systemMessage`; nothing in it adds instructions to the summary.
 - **PostCompact** input carries no summary. By then Codex has written the compaction to the rollout as one `compacted` record, so PostCompact reads it there, compares and queues what was dropped. The record holds the summary in `payload.message`, or, for a remote compaction (what Codex 0.145 wrote in every case seen), an empty `message` and the summary encrypted in `payload.replacement_history`. Then the ledger can only be compared with the plain messages Codex kept (the user's), and the restore says so: those names may or may not be in the encrypted summary, and the session read them before the compaction.
@@ -88,15 +125,15 @@ Layers 3, 4 and 5 work on Codex. Layer 2 can only save the ledger, not hand it t
 - **PreToolUse** checks outward Bash commands, MCP tools and `apply_patch` edits of curated pages against the rollout's tool outputs and user messages.
 - **`recall --session`** also finds a rollout by its session id.
 
-A rollout's tool outputs (`function_call_output`, `custom_tool_call_output`) and the user's messages are evidence; a prompt recorded twice counts once. The agent's messages, developer context (where hook context lands) and reasoning are not. Shell calls (`exec_command`, `shell` and similar, with `["bash", "-lc", "<script>"]` read as its script) count as Bash for the listing rules; code-mode `exec` does not. An MCP call's server comes from its `namespace`.
+A rollout's tool outputs (`function_call_output`, `custom_tool_call_output`) and the user's messages are evidence; a prompt recorded twice counts once. The agent's messages, developer context (where hook context lands) and reasoning are not. Shell calls (`exec_command`, `shell` and similar, with `["bash", "-lc", "<script>"]` read as its script) count as Bash for the listing rules; code-mode `exec` does not. An MCP call's server comes from its `namespace`. In code mode (Codex 0.166 runs shell commands inside its `exec` tool, whose output holds only what the script returned), what a command printed is only in its `item_completed` event (a `CommandExecution` item: `command`, `aggregated_output`). The readable copy of layer 6 shows it as a Bash result, once (a tool output that only repeats it is left out of the copy). It is not evidence: the model saw only what its script returned, so the ledger, the restore, the outward-write check and `recall --session` read the `exec` tool's output.
 
-Checked against Codex's generated hook schemas and its history and compaction source on 2026-12-16, and the record shapes against a real Codex 0.145 rollout (read only). Not run live: the account available had no credits.
+Checked against Codex's generated hook schemas and its history and compaction source on 2026-12-16, and the record shapes against a real Codex 0.145 rollout (read only). Layer 6 was checked live on Codex CLI 0.166.0 on 2026-12-18 ([Agent hosts](hosts.md)); the other layers have not been run live on Codex.
 
 `recall --session` finds a Codex rollout through the same catalog as learning and recall, so the allowlist, activation cutoff, private ids and the headless, subagent and fork exclusions apply.
 
 ## Off
 
-`VAULT_COMPACTION=off`, or `compaction: {exclude: true}` in `vault.yaml`, turns off layers 2-4 and the log. `VAULT_OFF=1` turns off every hook. Delete the section from `CLAUDE.md` to drop layer 1.
+`VAULT_COMPACTION=off`, or `compaction: {exclude: true}` in `vault.yaml`, turns off layers 2-4, layer 6 and the log. `VAULT_LOOKUP=off`, or `compaction: {lookup: false}`, turns off layer 6 alone. `VAULT_OFF=1` turns off every hook. Delete the section from `CLAUDE.md` to drop layer 1.
 
 ## Config (`vault.yaml`)
 
@@ -106,6 +143,7 @@ compaction:
   ledger_max: 30        # names printed with a quote at PreCompact; the rest are listed bare
   restore_max: 25       # dropped entries put back at session start
   restore_chars: 4000
+  lookup: true          # layer 6: the readable copy, the lookup rule and the recent tail
 ```
 
 ## Not measured

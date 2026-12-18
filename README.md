@@ -131,11 +131,13 @@ Real `claude -p` runs ([how to read this](docs/demo/README.md)). One made-up rep
 
 Claude Code compacts a long session by replacing it with a summary the model writes. A fact the agent read survives only if that summary keeps it. In the case this was built for, an agent read a service's database name six times. The summary described the service only by its cloud provider, and two minutes later the agent wrote that provider's search product, which it had never read anywhere, into production alerts.
 
-the-vault keeps the names alive, mechanically, with no model call:
+The summary also loses what the agent was in the middle of, so it redoes work and acts on decisions that had changed. the-vault keeps the names and the thread alive, mechanically, with no model call:
 
 | When | What happens |
 |---|---|
 | **Before** the summary | The summarizer is handed a **facts ledger**: every vault term, ID, URL and file the session read, with a quote and the transcript line |
+| **Before** the summary | The whole session is saved as **readable text**, outside the vault, kept 14 days |
+| **After** the summary | The agent gets that file's path with a rule to **search it before guessing**, plus **the last few minutes** of the session |
 | **After** the summary | Whatever it dropped is **put back** before the agent's next step |
 | **On an outward write** | A PR, issue, API call or vault page that names something the session **never read** gets a warning |
 | **Any time** | `the-vault recall --session <id> "<terms>"` searches the session's own reads across compactions |
@@ -159,6 +161,8 @@ And a write naming a product the agent made up:
 ```text
 - Named here but never read in this session: Vantage Lens Search
 ```
+
+On the author's own sessions (12 real compactions, judged blind), the summary alone led to 0.50 stale actions per reply: work redone, or old decisions acted on. With the searchable file and the last few minutes handed back, 0.04 to 0.07, on a stronger and a weaker model.
 
 How it works and how to turn it off: [compaction](docs/spec/compaction.md). On Codex it works with capture turned on, but Codex gives hooks no way to instruct its summarizer.
 
@@ -229,7 +233,7 @@ Every mechanism has one spec page in [docs/spec](docs/spec/README.md).
 | 🧭 | **[Router](docs/spec/router.md)** | A session starts with a short list of where to look, not the pages themselves. The agent opens what it needs. |
 | 🎯 | **[File triggers](docs/spec/file-triggers.md)** | A page says when it matters. The first matching edit or command gets that section, once; `deliver="before"` stops the call and shows it first. |
 | 📏 | **[Rules](docs/spec/rules.md)** | What you had to say twice becomes a standing rule, shown at the moment it applies. |
-| 🗜️ | **[Compaction](docs/spec/compaction.md)** | A facts ledger for the summarizer, dropped names put back, and warnings on writes that name something never read. |
+| 🗜️ | **[Compaction](docs/spec/compaction.md)** | A facts ledger for the summarizer, the session's own record and its last minutes handed back, dropped names put back, and warnings on writes that name something never read. |
 | 🚧 | **[Routes](docs/spec/routes.md)** | A connected (MCP) tool that fails in a known way is marked down. The agent gets the way around, and later calls are denied with it. |
 | 👁️ | **[Served](docs/spec/served.md)** | After a turn that used the vault, one line shown to you says what it was given. |
 
@@ -242,7 +246,7 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 - **Model text can't take over a page.** It can't fake the vault's own page markers or links, and a line the facts don't support is dropped.
 - **Narrow commits.** The loop commits only the vault's knowledge files, named one by one. Anything else you had staged is left alone.
 - **Rules it adds itself are listed.** The loop can turn a lesson into a standing rule with no one approving it, when the same correction came up in two sessions (or you logged it with `the-vault lesson`) and a model check finds no conflict with your pages or live rules. Each is listed in `rules/applied.md`. `the-vault rules remove <id>` drops it; `rules.promote: false` keeps the register hand-written.
-- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the catch-up run at session start, `VAULT_COMPACTION=off` the compaction protection, `the-vault schedule --uninstall` the daily job.
+- **Off switches.** `VAULT_OFF=1` stops the hooks, `VAULT_RULES=off` or `the-vault rules off` the standing rules, `VAULT_AUTO=off` the catch-up run at session start, `VAULT_COMPACTION=off` the compaction protection, `VAULT_LOOKUP=off` only the readable copy and the last minutes, `the-vault schedule --uninstall` the daily job.
 
 ## Honest limits
 
@@ -250,7 +254,7 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 - **A rule is advice, not a lock.** An agent that has read a rule can still go against it. In the demo, it asked the user instead of making the change.
 - **Most rules arrive after the action.** A rule about an edit or a command reaches the agent once the edit or command has already run. Only a page rule marked `deliver="before"` stops the call first. Standing rules can't stop a command.
 - **Compaction warnings arrive after the write too.** If the agent opens a pull request naming a product it never read, the warning comes once the PR exists, so it has to be fixed afterwards. Compacting less often helps: on 1M-token models Claude Code compacts at about 367K tokens by default, and `autoCompactWindow` in its settings raises that.
-- **Compaction protection is new.** It was checked live in one test session on Claude Code and never live on Codex (built from Codex's published schemas and source).
+- **Compaction protection is new.** Handing back the session's record was checked live on Claude Code 2.1.352 and Codex CLI 0.166.0 in test sessions, and measured on one author's sessions only.
 - **Codex support is experimental.** Rules fire on Codex's shell commands, patch edits and MCP tools. On Codex, compaction protection needs transcript capture turned on, and it can't give the summarizer instructions, only put back what the summary dropped.
 - **Indirect changes slip past rules.** On both hosts, a script or another tool that edits files changes them without a page rule firing.
 - **A tool marked down stays down until you reset it.** While it's down, every call to it is refused, so no call can succeed and clear it. Run `the-vault routes reset <name>` once the tool works again.
@@ -263,7 +267,7 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 
 ## Status
 
-**v0.7.0** adds compaction protection and experimental Codex support. On Codex, live patch denial, end-to-end learning and compaction protection still need a live run. See the [changelog](CHANGELOG.md) and the [implementation report](docs/v007-implementation-report.md).
+**v0.8.0** hands the session's own record and its last few minutes back after a compaction. **v0.7.0** added compaction protection and experimental Codex support. On Codex, live patch denial, end-to-end learning and the compaction layers other than the handed-back record still need a live run. See the [changelog](CHANGELOG.md) and the [implementation report](docs/v007-implementation-report.md).
 
 ## Related
 
