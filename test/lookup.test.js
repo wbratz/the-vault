@@ -209,9 +209,11 @@ test('pre-compact writes the readable copy and its tail, private, numbered by th
   const dir = lookupDir(s.env);
   const txt = path.join(dir, `${SID}-2.txt`);
   const tail = path.join(dir, `${SID}-2.tail.txt`);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(txt).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(tail).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') { // Windows has no POSIX permission bits
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(txt).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(tail).mode & 0o777, 0o600);
+  }
   const body = fs.readFileSync(txt, 'utf8');
   assert.match(body, /\[L1 user\] old/);
   assert.match(body, /PLANTED-FACT: the greenhouse door code is 4471/);
