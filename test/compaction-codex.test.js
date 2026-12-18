@@ -85,14 +85,34 @@ test('codex rollouts: tool outputs and user text are evidence; the agent, develo
   assert.ok(r.written.some((w) => w.text === 'The store is quiverdb.'));
 });
 
-test('codex compaction: PreCompact saves the ledger and prints nothing; PostCompact reads the rollout summary; SessionStart(compact) puts back what it dropped', () => {
+test('codex compaction: SessionStart(compact) delivers lookup, tail and dropped names without a new user prompt', () => {
   const s = setup();
-  write(s, before(s));
+  write(s, [
+    ...before(s), R.out('c1', 'Earlier lookup fact: the test label is spruce.'),
+    R.say('Tail start sentinel. ' + 'a'.repeat(1200)),
+    R.out('c1', 'Tail middle sentinel. ' + 'b'.repeat(1200)),
+    R.say('Tail end sentinel. ' + 'c'.repeat(1200)),
+  ]);
   assert.deepEqual(hook(s, 'pre-compact', { hook_event_name: 'PreCompact', trigger: 'auto' }), {});
   assert.ok(fs.existsSync(path.join(s.env.VAULT_STATE_DIR, `codex-${NATIVE}.ledger.json`)));
+  const dir = path.join(s.env.VAULT_STATE_DIR, 'compact');
+  const transcript = path.join(dir, `codex-${NATIVE}-1.txt`);
+  const tailFile = path.join(dir, `codex-${NATIVE}-1.tail.txt`);
+  const tail = fs.readFileSync(tailFile, 'utf8').trimEnd();
+  assert.match(fs.readFileSync(transcript, 'utf8'), /Earlier lookup fact: the test label is spruce\./);
+  assert.match(tail, /^\[L\d+ /);
+  assert.ok(tail.length <= 4500);
   append(s, [R.compacted('We are adding an alert for orders-api.')]);
   assert.deepEqual(hook(s, 'post-compact', { hook_event_name: 'PostCompact', trigger: 'auto' }), {});
-  const text = ctx(hook(s, 'session-start', { hook_event_name: 'SessionStart', source: 'compact', permission_mode: 'default' }));
+  const output = hook(s, 'session-start', { hook_event_name: 'SessionStart', source: 'compact', permission_mode: 'default' });
+  assert.equal(output.hookSpecificOutput.hookEventName, 'SessionStart');
+  const text = ctx(output);
+  assert.ok(text.startsWith('the-vault: this session was compacted.'));
+  assert.ok(text.includes(transcript));
+  assert.match(text, /or rely on a detail you are unsure of, you must first Grep/);
+  assert.ok(text.indexOf(tail) > text.indexOf('the end of this session before the compaction'));
+  for (const marker of ['Tail start sentinel.', 'Tail middle sentinel.', 'Tail end sentinel.']) assert.ok(tail.includes(marker));
+  assert.ok(text.indexOf('left out these names') > text.indexOf(tail) + tail.length);
   assert.match(text, /the-vault router/);
   assert.match(text, /left out these names/);
   assert.match(text, /- quiverdb: "vector_store: quiverdb" \(Bash: cat config\/orders\.yaml, line 4\)/);
@@ -101,6 +121,23 @@ test('codex compaction: PreCompact saves the ledger and prints nothing; PostComp
   assert.doesNotMatch(ctx(hook(s, 'user-prompt-submit', { prompt: 'go on' })), /left out/, 'delivered once');
   const rows = log(s);
   assert.equal(rows.find((r) => r.event === 'post-compact').dropped, 1);
+  assert.equal(rows.find((r) => r.event === 'pre-compact-lookup').tail_chars, tail.length);
+  const delivered = rows.find((r) => r.event === 'session-start-lookup');
+  assert.equal(delivered.lookup, 'v1');
+  assert.ok(delivered.sizes.tail >= tail.length);
+});
+
+test('codex lookup on resume retains the file and only includes the tail if no later user prompt was recorded', () => {
+  const s = setup();
+  write(s, before(s));
+  hook(s, 'pre-compact', { trigger: 'manual' });
+  append(s, [R.compacted('Short.'), R.say('A continuation within the same turn.')]);
+  const resume = () => ctx(hook(s, 'session-start', { source: 'resume' }));
+  assert.match(resume(), /the end of this session before the compaction/);
+  append(s, [R.user('A new request after compaction.')]);
+  const text = resume();
+  assert.match(text, /you must first Grep that file/);
+  assert.doesNotMatch(text, /the end of this session before the compaction/);
 });
 
 test('codex compaction: when PostCompact found no summary, SessionStart(compact) compares with the summary on disk', () => {
@@ -135,6 +172,15 @@ test('codex compaction: off without capture opt-in, for a private session, and w
   assert.equal(ctx(hook({ ...s, env: { ...s.env, VAULT_COMPACTION: 'off' } }, 'pre-tool-use', body)), '');
   fs.writeFileSync(s.env.VAULT_PRIVATE_SESSIONS, NATIVE + '\n');
   assert.equal(ctx(hook(s, 'pre-tool-use', body)), '');
+  for (const blocked of [off, s]) {
+    hook(blocked, 'pre-compact', { trigger: 'auto' });
+    assert.equal(fs.existsSync(path.join(blocked.env.VAULT_STATE_DIR, 'compact')), false);
+  }
+  const disabled = setup();
+  write(disabled, before(disabled));
+  disabled.env.VAULT_OFF = '1';
+  hook(disabled, 'pre-compact', { trigger: 'auto' });
+  assert.equal(fs.existsSync(path.join(disabled.env.VAULT_STATE_DIR, 'compact')), false);
 });
 
 test('codex: the installer wires PreCompact and PostCompact; recall --session finds a rollout by id', () => {

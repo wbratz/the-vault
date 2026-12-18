@@ -30,6 +30,9 @@ function read(file) {
 }
 
 const STATUS = 'Running the-vault hook';
+// SessionStart is bounded in the lookup path, which can include 4,500 characters
+// of transcript plus the lookup rule, restore and router in a single response.
+const SESSION_START_CONTEXT_LIMIT = 9500;
 function ours(handler) {
   if (typeof handler?.command !== 'string') return false;
   const match = /\s+hook\s+[\w-]+\s+--host(?:\s+|=)codex\s*$/.exec(handler.command);
@@ -39,6 +42,7 @@ function ours(handler) {
 
 function handlerFor(bin, arg, existing = { type: 'command', timeout: 10 }) {
   const handler = { ...existing, command: bin + ' hook ' + arg + ' --host codex' };
+  if (arg === 'session-start') handler.additionalContextLimit ??= SESSION_START_CONTEXT_LIMIT;
   // Custom launchers can have any name. Keep them identifiable on reinstall and removal.
   if (!ours(handler)) handler.statusMessage = STATUS;
   return handler;

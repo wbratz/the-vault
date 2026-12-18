@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 (2026-12-18)
+
+### Hand back the session's own record after a compaction
+
+After a compaction the agent keeps the summary but loses what it was in the middle of: it redoes work and acts on decisions that had changed. Measured on the author's own sessions (12 real compactions, judged blind), the summary alone gave 0.50 stale actions per reply; the summary plus a searchable copy of the transcript and the last few minutes of the session handed back gave 0.04-0.07, on a stronger and a weaker model. New ([compaction, layer 6](docs/spec/compaction.md#6-hand-back-the-sessions-own-record)):
+
+- PreCompact renders the whole session to readable text, `[L<line> <role>]` per turn, tool calls clipped to 500 characters and results to 1,500, in `<state>/compact/<session>-<n>.txt` (private: folder 0700, files 0600), plus its last 4,500 characters as `<session>-<n>.tail.txt`. Kept 14 days. One pass serves the ledger and the copy, and a later compaction renders only what is new: on a 108 MB transcript of small records, a cold PreCompact hook has p90 614 ms and the SessionStart injection p90 231 ms.
+- After the compaction, SessionStart adds, first, the file's path with the rule "Before you say you don't know something, ask the user for it, redo work, or rely on a detail you are unsure of, you must first Grep that file for it (Read around the hits).", then the tail, then the existing restore. On `--resume`, the tail only if nothing was typed since.
+- Works on Claude Code and Codex: one transcript reader serves the ledger, the restore, recall and the readable copy. On Codex 0.166 code mode, what a command printed is read from its `CommandExecution` event into the copy, so it is no longer missing; it is not counted as read for the ledger, since the model saw only what its script returned. Checked live on Claude Code 2.1.352 and Codex CLI 0.166.0: after the compaction, with no new message, the model quoted sentinels from the tail and grepped the copy for a fact planted earlier. Codex delivery: [Agent hosts](docs/spec/hosts.md).
+- `compaction.jsonl` rows `pre-compact-lookup` and `session-start-lookup` carry `lookup: "v1"` and the size of each injected part; a SessionStart with no matching copy is logged too.
+- `VAULT_LOOKUP=off` or `compaction: {lookup: false}` turns this layer off; `VAULT_COMPACTION=off` turns it off with the rest.
+
 ## 0.7.0 (2026-12-16)
 
 The first npm release since 0.6.0. It adds compaction protection and includes everything in 0.7.0-rc.1 below, which was never published.

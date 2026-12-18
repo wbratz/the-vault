@@ -1,6 +1,6 @@
 {
   "name": "the-vault",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Give an AI agent the right information at the moment it makes a decision: a router, standing rules, file and command triggers, tool routes, and cited Markdown knowledge.",
   "type": "module",
   "bin": {

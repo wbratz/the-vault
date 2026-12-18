@@ -14,8 +14,9 @@ import { servedThisTurn, formatServed } from './served.js';
 import { rulesForPrompt, rulesForCommand, resetShown } from './rules.js';
 import { routeGate, routeObserve } from './routes.js';
 import { warnOnWrite } from './tags.js';
-import { off as compactionOff, preCompact, postCompact, restore, takePending } from './compaction.js';
+import { off as compactionOff, preCompact, postCompact, restore, takePending, logEvent } from './compaction.js';
 import { outwardWarning } from './outward.js';
+import { lookupContext, lookupOff, LOOKUP_VERSION } from './lookup.js';
 
 /**
  * Handle one hook event. Fails open: any problem returns no output.
@@ -64,8 +65,17 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
           if (input.source === 'compact') resetShown(input, env);
           record('router context');
         });
-        const back = (input.source === 'compact' || input.source === 'resume') && compactionFor(input, config, env, (file) => restore(input, file, root, config, env));
-        return out('SessionStart', router + extra + (back ? '\n\n' + back : ''));
+        const after = input.source === 'compact' || input.source === 'resume';
+        // Order: the lookup block, the recent tail, then the restore (docs/spec/compaction.md, layer 6), so a cut keeps
+        // the lookup block. The router follows them and is what a cut takes first.
+        const look = after && !lookupOff(config, env) ? compactionFor(input, config, env, (file) => lookupContext(input, file, env)) : null;
+        const back = after && compactionFor(input, config, env, (file) => restore(input, file, root, config, env));
+        if (!look) return out('SessionStart', router + extra + (back ? '\n\n' + back : ''));
+        const named = [['lookup', look.lookup], ['tail', look.tail], ['restore', back], ['router', router + extra]].filter(([, v]) => v);
+        const parts = fit(named.map(([, v]) => v), SESSION_START_MAX);
+        const sizes = Object.fromEntries(named.map(([k], i) => [k, parts[i] ? parts[i].length : 0])); // as injected, after the cut
+        logEvent(env, { event: 'session-start-lookup', session: input.session_id, source: input.source, lookup: LOOKUP_VERSION, sizes: { lookup: 0, tail: 0, restore: 0, router: 0, ...sizes }, total: parts.join('\n\n---\n\n').length });
+        return out('SessionStart', parts.join('\n\n---\n\n'));
       }
       if (event === 'pre-tool-use') {
         const gate = routeGate(input, root, config, env);
@@ -134,6 +144,9 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
     return { ...none, stderr: 'the-vault: hook failed open\n' };
   }
 }
+
+// Claude Code caps hook context at 10,000 characters; past it, the text is saved to a file and only a preview is shown.
+const SESSION_START_MAX = 9500;
 
 /** Parts in priority order, cut so the joined text stays under the host's 10,000-character cap. */
 function fit(parts, max) {

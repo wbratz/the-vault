@@ -12,6 +12,7 @@ import { autotag } from './tags.js';
 import { runCohesion, summaryLine as cohesionLine } from './cohesion.js';
 import { catalog } from './transcripts.js';
 import { overdue } from './schedule.js';
+import { pruneLookups } from './lookup.js';
 
 /**
  * One cadence run: the automatic loop. Under one lock, in order:
@@ -113,6 +114,7 @@ export function tick(root, config, opts = {}) {
       const r = runLearn(root, config, { ...common, dryRun: opts.dryRun, now: now.getTime(), cadenceLocked: true });
       return { ...r, line: learnLine(r) };
     });
+    if (!opts.dryRun) pruneLookups(env, now.getTime()); // compaction's readable copies past 14 days; never throws
     run('lessons-mine', () => {
       if (config.lessons.exclude) return { line: 'off (lessons.exclude)' };
       const r = mineLessons(root, config, { files: recentTranscripts(root, config, { env, now: now.getTime() }), now, dryRun: opts.dryRun, env });
