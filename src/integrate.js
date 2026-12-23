@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk, rel as relTo, stateDir, writable } from './config.js';
+import { walk, rel as relTo, stateDir } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { loadVocabulary, resolveTerm, norm, vocabText as vocabularyText } from './vocabulary.js';
 import { extract, BinaryUnavailable } from './llm.js';
@@ -151,7 +151,7 @@ export function pageIndex(root, config) {
     const type = fm.data.type ? String(fm.data.type) : null;
     const about = asList(fm.data.about);
     const heading = (fm.body.match(/^#\s+(.*)$/m) || [])[1] || path.basename(f, '.md');
-    pages.push({ rel: r, type, about, heading, applies: fm.data['applies-when'] ? asList(fm.data['applies-when']).join('; ') : '', action: writable(root, config, f) ? laneAction(config, type, fm.data) : null });
+    pages.push({ rel: r, type, about, heading, applies: fm.data['applies-when'] ? asList(fm.data['applies-when']).join('; ') : '', action: laneAction(config, type, fm.data) });
   }
   return pages;
 }

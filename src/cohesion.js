@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk, rel as relTo, stateDir, writable } from './config.js';
+import { walk, rel as relTo, stateDir } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { extract, BinaryUnavailable } from './llm.js';
 import { norm } from './transcripts.js';
@@ -178,7 +178,7 @@ const MIN_LINK_SCORE = 0.3;
 const MAX_PER_PAGE = 5;
 
 const href = (t) => {
-  const e = t.replace(/#/g, '%23');
+  const e = t.replace(/%/g, '%25').replace(/#/g, '%23');
   return /\s/.test(e) ? `<${e}>` : e;
 };
 
@@ -223,7 +223,7 @@ export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } =
   const res = { pages: 0, links: 0, unchanged: 0, skipped: 0 };
   for (const [rel, targets] of [...plan].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const pg = pages.get(rel);
-    if (!pg || pg.theirs || never.has(pg.type) || !writable(root, config, pg.abs)) {
+    if (!pg || pg.theirs || never.has(pg.type)) {
       res.skipped++;
       continue;
     }
@@ -244,7 +244,7 @@ export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } =
   }
   // A link to a note must go when the note is kept out, renamed or removed, even if the page has no other link left.
   for (const [rel, pg] of config.notes && config.notes.path ? pages : []) {
-    if (plan.has(rel) || pg.theirs || !pg.text.includes(BEGIN) || never.has(pg.type) || !writable(root, config, pg.abs)) continue;
+    if (plan.has(rel) || pg.theirs || !pg.text.includes(BEGIN) || never.has(pg.type)) continue;
     res.pages++;
     if (dryRun) continue;
     const st = fs.statSync(pg.abs);

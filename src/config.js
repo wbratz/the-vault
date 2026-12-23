@@ -116,8 +116,10 @@ export function loadConfig(root) {
   if (config.notes && config.notes.path) {
     // Inside a person's notes, every folder the-vault writes to must be its own.
     for (const [k, d] of Object.entries(config.dirs)) {
-      if (!within(root, path.resolve(root, String(d)))) throw new ConfigError(`vault.yaml: dirs.${k} (${d}) is outside ${root}. With \`notes:\` set, the-vault writes only inside its own folder. To read a folder of notes, leave dirs alone: notes.path already covers it.`);
+      if (!within(root, path.resolve(root, String(d)))) throw new ConfigError(`vault.yaml: dirs.${k} (${d}) is not a folder inside ${root}. With \`notes:\` set, the-vault writes only in folders of its own. To read a folder of notes, leave dirs alone: notes.path already covers it.`);
     }
+    const out = linkOut(root, root);
+    if (out) throw new ConfigError(`${out} is a link to something outside ${root}. With \`notes:\` set, the-vault reads and writes only its own files there, so it won't run until the link is removed.`);
   }
   return config;
 }
@@ -140,8 +142,32 @@ export function within(root, file) {
   return r !== '' && r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r);
 }
 
-/** May the-vault write to this page? Inside a person's notes, a page that is a link to one of them is not ours. */
-export const writable = (root, config, file) => !(config.notes && config.notes.path) || within(root, file);
+/** The first link under `dir` that leads out of `root`, or null. One would carry a write, or a kept-out note, across. */
+function linkOut(root, dir) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const e of entries) {
+    if (e.name === '.git' || e.name === 'node_modules') continue;
+    const full = path.join(dir, e.name);
+    if (e.isSymbolicLink()) {
+      let to = null;
+      try {
+        to = path.resolve(real(dir), fs.readlinkSync(full)); // a dangling link has no real path, but a write follows it
+      } catch {
+        /* removed meanwhile */
+      }
+      if (to && (!within(root, to) || !within(root, full))) return full;
+    } else if (e.isDirectory()) {
+      const found = linkOut(root, full);
+      if (found) return found;
+    }
+  }
+  return null;
+}
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.claude', '.obsidian']);
 

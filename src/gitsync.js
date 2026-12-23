@@ -107,7 +107,7 @@ export function gitSync(root, config, { message = 'the-vault: tick', paths = KNO
     }
   }
 
-  const names = scope.length ? git(root, ['diff', '--cached', '--relative', '--name-only', '-z', '--', ...scope], env) : { code: 0, out: '' };
+  const names = scope.length ? git(root, ['diff', '--cached', '--relative', '--no-renames', '--name-only', '-z', '--', ...scope], env) : { code: 0, out: '' };
   r.files = names.out.split('\0').filter(Boolean).length;
   if (r.files > 0) {
     const ident = (k) => git(root, ['config', '--get', k], env).out.trim();

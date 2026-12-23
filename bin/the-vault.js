@@ -112,19 +112,23 @@ async function readHookStdin() {
   }
 }
 
+function configOf(root) {
+  try {
+    return loadConfig(root);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
+}
+
 function need() {
   const root = findRoot(process.cwd());
   if (!root) {
     process.stderr.write('no vault.yaml found here or above; set VAULT_ROOT or run from inside a vault\n');
     process.exit(2);
   }
-  try {
-    return { root, config: loadConfig(root) };
-  } catch (e) {
-    if (!(e instanceof ConfigError)) throw e;
-    process.stderr.write(`${e.message}\n`);
-    process.exit(2);
-  }
+  return { root, config: configOf(root) };
 }
 
 function flag(args, name) {
@@ -178,7 +182,7 @@ switch (cmd) {
     const days = option(args, '--days');
     const scope = option(args, '--scope') === 'repo' || process.env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all';
     const root = findRoot(process.cwd());
-    const config = root ? loadConfig(root) : undefined;
+    const config = root ? configOf(root) : undefined;
     const excludeHost = process.env.CODEX_THREAD_ID ? 'codex' : 'claude';
     const exclude = process.env.CODEX_THREAD_ID || process.env.CLAUDE_CODE_SESSION_ID;
     const rows = recent({ root, config, k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude, excludeHost });
@@ -195,7 +199,7 @@ switch (cmd) {
       process.exit(2);
     }
     const root = findRoot(process.cwd());
-    const rconfig = root ? loadConfig(root) : undefined;
+    const rconfig = root ? configOf(root) : undefined;
     // Codex rollouts are read only with Codex capture opted in, as for learning and recall.
     const codexOk = captureReady(rconfig);
     const claudeFile = findSession(projectsDir(), id);

@@ -17,8 +17,10 @@ export function tokenize(s) {
   for (const word of s.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+(?:[_\-.][\p{L}\p{M}\p{N}]+)*/gu) || []) {
     const spaced = word.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
     const parts = spaced.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
-    out.push(...parts);
+    for (const p of parts) out.push(p);
     if (parts.length > 1) out.push(parts.join(''));
+    // A plain word written against another script or an emoji is still a word: Kafka in 使用Kafka集群.
+    if (/[^\x00-\x7f]/.test(word)) for (const m of word.toLowerCase().matchAll(/[a-z0-9]+/g)) if (!parts.includes(m[0])) out.push(m[0]);
   }
   return out;
 }

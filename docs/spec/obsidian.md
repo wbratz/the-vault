@@ -23,7 +23,7 @@ To remove it: `the-vault schedule --uninstall` and `the-vault install --remove`,
 | **The nightly loop** | read | read and write |
 | **The agent in a session** | reads; edits one only when you ask it to | reads and writes |
 
-The first two rows are enforced by the code: every folder the-vault writes to must really be inside `the-vault/`, links followed, or it refuses to run. The last is a rule the agent is given at every session start: it can still edit a file if it goes against the rule, as it could without the-vault.
+The first two rows are enforced by the code: every folder the-vault writes to must be inside `the-vault/`, and a link in there that leads out makes it refuse to run. The last is a rule the agent is given at every session start: it can still edit a file if it goes against the rule, as it could without the-vault.
 
 If a note looks wrong or out of date, the suggestion goes to `the-vault/proposed.md` and you decide. The nightly loop does the same when a page it keeps disagrees with one of your notes, with both sentences quoted.
 
@@ -45,6 +45,8 @@ A session started anywhere inside the Obsidian vault uses it. With the global ho
     path: ..
     exclude: ["Templates", "Journal", "Work/HR"]
   ```
+
+  Keeping a note out later doesn't remove a quote already filed in `proposed.md`: delete that entry yourself.
 
   A bare name matches a folder or note of that name at any depth. A name with a slash is a path from the top, so `/Archive` is only the one at the top. Case and accents' Unicode form don't matter.
 - What Obsidian already sets aside: the templates folder (core and Templater) and plain paths in its "Excluded files" setting. `init` copies these into `exclude` once, and prints any pattern it can't copy (a regular expression, part of a name).

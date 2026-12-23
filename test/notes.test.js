@@ -285,7 +285,7 @@ const quiet = () => ({ ...process.env, VAULT_PROJECTS_DIR: fs.mkdtempSync(path.j
 test('dirs: may not point at the person’s folders, by path or by link', () => {
   const { dir, root } = setup({ 'Inbox/Call mum.md': 'x\n' });
   yaml(root, (y) => `${y}\ndirs:\n  inbox: ../Inbox\n`);
-  assert.throws(() => loadConfig(root), /dirs\.inbox .* is outside/);
+  assert.throws(() => loadConfig(root), /dirs\.inbox .* is not a folder inside/);
   const cli = spawnSync(process.execPath, [BIN, 'tick', '--no-git'], { cwd: root, encoding: 'utf8', env: { ...quiet(), VAULT_LLM_CMD: 'false' } });
   assert.equal(cli.status, 2);
   assert.match(cli.stderr, /^vault\.yaml: dirs\.inbox/);
@@ -293,19 +293,29 @@ test('dirs: may not point at the person’s folders, by path or by link', () => 
   if (posix) {
     yaml(root, (y) => y.replace('../Inbox', 'linked'));
     fs.symlinkSync(path.join(dir, 'Inbox'), path.join(root, 'linked'));
-    assert.throws(() => loadConfig(root), /outside/);
+    assert.throws(() => loadConfig(root), /dirs\.inbox/);
   }
 });
 
-test('a wiki page that is a link to a note is never written', { skip: !posix }, () => {
-  const { dir, root, cfg } = setup({ 'Billing.md': WIKI.replace('about: [deliveries]', 'about: [billing]') });
-  write(root, 'wiki/deliveries.md', WIKI);
-  fs.symlinkSync(path.join(dir, 'Billing.md'), path.join(root, 'wiki/billing.md'));
-  stage(root, cfg, { name: 'notes-x', text: 'Billing runs at 02:00.' });
-  const before = snapshot(dir);
-  const runner = (p, { schema }) => (schema.properties.facts ? { facts: [{ fact: 'Billing runs at 02:00.', about: ['billing'] }] } : schema.properties.heading ? { skip: false, heading: 'H', markdown: '- Billing runs at 02:00.' } : { ...none(), category: 'notes' });
-  assert.ok(tick(root, cfg, { runner, env: quiet() }).ok);
-  assert.deepEqual(snapshot(dir), before);
+test('a link inside the-vault/ that leads out stops everything before a read or a write; one that stays inside is fine', { skip: !posix }, () => {
+  const spots = { 'wiki/billing.md': '../../Billing MOC.md', 'raw/notes': '../../Projects', 'log.md': '../Gone.md', '.the-vault': '../Projects', 'wiki/s.md': '../../Journal/Private.md' };
+  for (const [at, to] of Object.entries(spots)) {
+    const { dir, root } = setup();
+    fs.rmSync(path.join(root, at), { recursive: true, force: true });
+    fs.symlinkSync(to, path.join(root, at));
+    const before = snapshot(dir);
+    const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: root, encoding: 'utf8', env: { ...quiet(), VAULT_LLM_CMD: 'false' } });
+    for (const c of [['tick'], ['search', 'feelings'], ['recent'], ['doctor'], ['recall', '--session', 'abcdefgh', 'x']]) {
+      const r = run(...c);
+      assert.deepEqual([r.status, /is a link to something outside/.test(r.stderr), r.stdout], [2, true, ''], `${at} ${c[0]} ${r.stderr}`);
+    }
+    assert.deepEqual(snapshot(dir), before, at);
+    const hook = runHook('session-start', JSON.stringify({ session_id: 's', cwd: root, source: 'startup' }), { ...quiet(), VAULT_AUTO: 'off' });
+    assert.match(hook.stdout, /the-vault is off until this is fixed/);
+  }
+  const { root } = setup();
+  fs.symlinkSync('how-this-vault-works.md', path.join(root, 'wiki/same.md'));
+  assert.ok(loadConfig(root));
 });
 
 test('an accented name is kept out in either Unicode form, and found by either', () => {
@@ -419,4 +429,39 @@ test('lint does not report a [[test]] in a saved source, which is never edited',
   const { root, cfg } = setup();
   write(root, 'raw/notes/script.md', 'if [[ -f x ]]; then\n');
   assert.deepEqual(lint(root, cfg), []);
+});
+
+test('a plain word is found when it touches another script or an emoji, and a huge word does not stop search', () => {
+  const { root, cfg } = setup({ 'a.md': '使用Kafka集群部署\n', 'b.md': '⚠️Deploy only on Monday\n', 'c.md': 'CO₂ level\n', 'd.md': `${'x_'.repeat(200000)}y\n` });
+  for (const [q, p] of [['kafka', 'a'], ['deploy', 'b'], ['CO', 'c']]) assert.equal(paths(root, cfg, q)[0], `../${p}.md`, q);
+});
+
+test('notes in a separate folder: our own links still resolve', () => {
+  const { dir } = setup();
+  const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sep-')), 'v');
+  initVault({ dir: root, git: false });
+  yaml(root, (y) => `${y}\nnotes:\n  path: ${JSON.stringify(dir.split(path.sep).join('/'))}\n`);
+  write(root, 'wiki/one.md', page('concept', 'a', '# One\n\n[[two]]\n'));
+  write(root, 'wiki/two.md', page('concept', 'b', '# Two\n\n[[one]]\n'));
+  assert.deepEqual(lint(root, loadConfig(root)), []);
+});
+
+test('a note named with % and # gets a link that works', () => {
+  const { root, cfg } = setup({ '100% C# sure.md': 'x\n' });
+  write(root, 'wiki/deliveries.md', WIKI.replace('Follows the queue design.', 'Follows 100% C# sure.'));
+  runCohesion(root, cfg, { linksOnly: true });
+  assert.match(fs.readFileSync(path.join(root, 'wiki/deliveries.md'), 'utf8'), /100%25 C%23 sure\.md/);
+  assert.deepEqual(lint(root, cfg).filter((f) => f.check === 'links'), []);
+});
+
+test('git: a routed inbox file leaves nothing staged behind', () => {
+  const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'g-')), 'v');
+  initVault({ dir: root });
+  const text = 'a note long enough for git to see the move as a rename\n'.repeat(5);
+  write(root, 'inbox/m.md', text);
+  gitSync(root, { git: { commit: true } }, {});
+  fs.rmSync(path.join(root, 'inbox/m.md'));
+  write(root, 'raw/notes/m.md', text);
+  gitSync(root, { git: { commit: true } }, {});
+  assert.doesNotMatch(spawnSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }).stdout, /inbox/);
 });

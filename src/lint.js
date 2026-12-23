@@ -27,7 +27,7 @@ function isExternal(target) {
 function linkTargets(text) {
   const body = stripFences(text).replace(/`[^`\n]*`/g, '');
   const out = [];
-  for (const m of body.matchAll(/\[[^\]]{0,500}\]\((<[^>]{1,1000}>|[^)\s]{1,1000})(?:\s+"[^"]{0,500}")?\)/g)) {
+  for (const m of body.matchAll(/\[[^\]]{0,2000}\]\((<[^>]{1,1000}>|[^)\s]{1,1000})(?:\s+"[^"]{0,500}")?\)/g)) {
     let t = m[1];
     if (t.startsWith('<')) t = t.slice(1, -1);
     if (isExternal(t)) continue;
@@ -130,7 +130,7 @@ export function lint(root, config, opts = {}) {
       for (const a of readNote(text, f).aliases) if (!aliases.has(a.toLowerCase())) aliases.set(a.toLowerCase(), f);
       texts.push([f, text]);
     }
-    const resolve = linkResolver(allNames(root, config), aliases); // kept-out notes too: a link to one isn't broken
+    const resolve = linkResolver([...new Set([...allMd, ...allNames(root, config)])], aliases); // kept-out notes too: a link to one isn't broken
     const ours = new Set(allMd);
     const sources = path.join(root, config.dirs.raw) + path.sep; // never edited, so a finding there can't be fixed
     for (const [f, text] of [...texts, ...allMd.map((x) => [x, fs.readFileSync(x, 'utf8')])]) {

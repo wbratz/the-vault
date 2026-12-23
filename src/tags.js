@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk, rel as relTo, writable } from './config.js';
+import { walk, rel as relTo } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { extract, BinaryUnavailable } from './llm.js';
 import { loadVocabulary, resolveTerm, norm, vocabDir, vocabText } from './vocabulary.js';
@@ -178,7 +178,7 @@ export function autotag(root, config, opts = {}) {
   const tc = config.tags || {};
   if (tc.exclude) return res;
   const never = new Set((config.authority && config.authority.never) || []);
-  const files = walk(path.join(root, config.dirs.wiki)).filter((f) => f.endsWith('.md') && writable(root, config, f));
+  const files = walk(path.join(root, config.dirs.wiki)).filter((f) => f.endsWith('.md'));
   const todo = [];
   for (const f of files) {
     const fm = parseFrontmatter(fs.readFileSync(f, 'utf8'));
