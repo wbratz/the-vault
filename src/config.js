@@ -6,6 +6,8 @@ import { parseYaml } from './yaml.js';
 export const DEFAULTS = Object.freeze({
   types: ['concept', 'decision', 'runbook', 'reference', 'plan'],
   dirs: { raw: 'raw', wiki: 'wiki', inbox: 'inbox', lessons: 'lessons', rules: 'rules', vocabulary: 'vocabulary' },
+  // A person's own notes around this vault (an Obsidian vault): searched and compared, never written.
+  notes: { path: null, exclude: [] },
   router: { rules: 'default', open: ['hot.md', 'index.md'], max_bytes: 2048 },
   triggers: { max_per_event: 3 },
   stale_days: 90,
@@ -42,7 +44,8 @@ function merge(base, over) {
 }
 
 /**
- * Find the vault root: $VAULT_ROOT if it holds a vault.yaml, else walk up from `start`.
+ * Find the vault root: $VAULT_ROOT if it holds a vault.yaml, else walk up from `start`. A folder whose `the-vault/`
+ * names it as its notes counts too, so a session started anywhere in an Obsidian vault finds the vault inside it.
  * @param {string} start
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {string | null}
@@ -54,6 +57,7 @@ export function findRoot(start, env = process.env) {
   let dir = path.resolve(start);
   for (;;) {
     if (fs.existsSync(path.join(dir, 'vault.yaml'))) return dir;
+    if (servesNotes(path.join(dir, NOTES_FOLDER), dir)) return path.join(dir, NOTES_FOLDER);
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -68,6 +72,19 @@ export function findRoot(start, env = process.env) {
     /* none recorded */
   }
   return null;
+}
+
+/** The folder `init --obsidian` makes inside an Obsidian vault. */
+export const NOTES_FOLDER = 'the-vault';
+
+function servesNotes(root, dir) {
+  if (!fs.existsSync(path.join(root, 'vault.yaml'))) return false;
+  try {
+    const p = loadConfig(root).notes.path;
+    return !!p && path.resolve(root, String(p)) === dir;
+  } catch {
+    return false; // a vault.yaml that doesn't parse is `doctor`'s to report
+  }
 }
 
 /** Where the default vault's path is recorded. `THE_VAULT_HOME` overrides the home folder (tests). @param {NodeJS.ProcessEnv} [env] */

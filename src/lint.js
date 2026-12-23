@@ -8,6 +8,7 @@ import { loadTriggers } from './triggers.js';
 import { loadRoutes } from './routes.js';
 import { rulesFile, checkWhen } from './rules.js';
 import { loadVocabulary, vocabularyProblems } from './vocabulary.js';
+import { noteFiles, notesDir, readNote, wikilinks, linkResolver } from './notes.js';
 
 /** @typedef {{level: 'error'|'warning', check: string, path: string, message: string}} Finding */
 
@@ -110,6 +111,32 @@ export function lint(root, config, opts = {}) {
     // literal path mentions count as a reference
     for (const wp of wikiPaths) {
       if (wp !== p && text.includes(wp)) referenced.add(wp);
+    }
+  }
+
+  // A person's own notes around the vault: their [[links]] to our pages count, and ours to them must resolve. The
+  // notes themselves are not checked: they follow their owner's rules, not ours.
+  const dir = notesDir(root, config);
+  if (dir && fs.existsSync(dir)) {
+    const aliases = new Map();
+    const texts = [];
+    for (const f of noteFiles(root, config)) {
+      const text = fs.readFileSync(f, 'utf8');
+      for (const a of readNote(text, f).aliases) if (!aliases.has(a.toLowerCase())) aliases.set(a.toLowerCase(), f);
+      texts.push([f, text]);
+    }
+    const resolve = linkResolver([...allMd, ...walk(dir)], aliases); // excluded notes too: a link to one isn't broken
+    const ours = new Set(allMd);
+    for (const [f, text] of [...texts, ...allMd.map((x) => [x, fs.readFileSync(x, 'utf8')])]) {
+      for (const t of wikilinks(text)) {
+        const hit = resolve(t);
+        if (hit && hit !== f) referenced.add(rel(root, hit));
+        else if (!hit && ours.has(f)) add('warning', 'links', rel(root, f), `[[${t}]] matches no note`);
+      }
+      if (!ours.has(f)) for (const t of linkTargets(text)) {
+        const hit = resolveTarget(dir, f, t);
+        if (hit) referenced.add(rel(root, hit));
+      }
     }
   }
 

@@ -4,6 +4,8 @@ import { walk, rel } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { sourceFiles } from './inbox.js';
 import { loadVocabulary, expandQuery } from './vocabulary.js';
+import { noteFiles, notesDir, readNote } from './notes.js';
+import { norm } from './transcripts.js';
 
 /**
  * Split text into lowercase search tokens. Splits on separators and case changes, and also keeps
@@ -46,7 +48,8 @@ function loadDocs(root, config, opts) {
   }
   const files = [...new Set([...wikiFiles, ...rawFiles, ...(opts.raw ? sources : []), ...lane])];
   const wikiSet = new Set(wikiFiles);
-  return files.map((file) => {
+  const notes = noteFiles(root, config).map((file) => noteDoc(root, file)).filter(Boolean);
+  return notes.concat(files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
     const headings = [...fm.body.matchAll(/^#{1,6}\s+(.*)$/gm)].map((m) => m[1]);
@@ -71,7 +74,35 @@ function loadDocs(root, config, opts) {
       },
       len: tokenize(fm.body).length || 1,
     };
-  });
+  }));
+}
+
+/** A person's own note. Its file name is its title, and its aliases and tags count like a page's subjects. */
+function noteDoc(root, file) {
+  let text;
+  let stat;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+    stat = fs.statSync(file);
+  } catch {
+    return null; // removed or renamed while we looked: Obsidian is open
+  }
+  const n = readNote(text, file);
+  const headings = [...n.body.matchAll(/^#{1,6}\s+(.*)$/gm)].map((m) => m[1]);
+  const body = tokenize(n.body);
+  return {
+    lane: 'note',
+    path: rel(root, file),
+    type: 'your note',
+    title: n.title,
+    verified: null,
+    mtime: stat.mtimeMs,
+    aboutList: [],
+    names: [n.title, ...n.aliases].map(norm),
+    body: n.body,
+    tf: { title: count(tokenize(n.title)), headings: count(tokenize(headings.join(' '))), about: count(tokenize([...n.aliases, ...n.tags].join(' '))), body: count(body) },
+    len: body.length || 1,
+  };
 }
 
 /** Score every doc for one set of query terms. Returns `[{d, score, matched}]` for docs that match at least one term. */
@@ -123,7 +154,9 @@ export function search(root, config, query, opts = {}) {
       if (!cur || (full && !cur.full) || (full === cur.full && score > cur.score)) byPath.set(d.path, { d, score, matched, total, full, via });
     }
   };
-  take(scoreDocs(docs, terms), terms.length, null);
+  // Asking for a note by its name or an alias finds that note first, however often other notes use the word.
+  const asked = norm(query);
+  take(scoreDocs(docs, terms).map((x) => (x.d.names?.includes(asked) ? { ...x, score: x.score + 100 } : x)), terms.length, null);
 
   let notes = [];
   if (opts.expand !== false) {
@@ -144,6 +177,9 @@ export function search(root, config, query, opts = {}) {
       }
     }
   }
+
+  const dir = notesDir(root, config);
+  if (dir && !fs.existsSync(dir)) notes = [...notes, `the notes folder ${dir} is missing, so only this vault was searched`];
 
   const all = [...byPath.values()];
   const full = all.filter((s) => s.full).sort((a, b2) => b2.score - a.score);

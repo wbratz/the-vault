@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { installHooks } from './install.js';
-import { DEFAULTS } from './config.js';
+import { DEFAULTS, NOTES_FOLDER } from './config.js';
+import { obsidianExcludes, unmatchedExcludes } from './notes.js';
 
 const TYPE_RE = /^[a-z][a-z0-9-]*$/;
 
@@ -39,7 +40,9 @@ When you summarize this conversation, include a section titled "Facts ledger":
 Keep names as names. "The database" or "the cloud provider" does not replace what something is called. If a detail was not in the conversation, leave it out.
 `;
 
-function templates({ name, types, date }) {
+const yamlString = (s) => (s.includes('"') ? `'${s}'` : `"${s}"`);
+
+function templates({ name, types, date, notes = null }) {
   const starterType = types.includes('concept') ? 'concept' : types[0];
   return {
     'vault.yaml': `# the-vault config. Spec: https://github.com/wbratz/the-vault/tree/main/docs/spec
@@ -48,15 +51,22 @@ types: [${types.join(', ')}]
 router:
   open: [hot.md, index.md]
 stale_days: ${DEFAULTS.stale_days}
-# The automatic loop (the-vault tick) has working defaults. Uncomment to tune:
+${notes ? `# Your own notes. The agent can search and read them; the-vault never writes to them.
+notes:
+  path: ..
+  # Folders or notes to keep out of search and out of the nightly comparison. A bare name matches at any depth.
+  exclude: [${notes.exclude.map(yamlString).join(', ')}]
+git:
+  commit: false            # true: commit this folder's own files after each run
+` : ''}# The automatic loop (the-vault tick) has working defaults. Uncomment to tune:
 # session_knowledge:
 #   settle_hours: 6        # a session is read this long after you stop typing in it
 #   max_calls: 20          # model calls per run
 #   repos: []              # only sessions in these folders; empty = every interactive session
-# git:
+${notes ? '' : `# git:
 #   commit: true           # commit the knowledge files after each run
 #   push: false
-# authority:               # which page types the agent may append to on its own
+`}# authority:               # which page types the agent may append to on its own
 #   auto: [concept, reference, runbook]
 #   silent: [decision]
 #   never: [plan]
@@ -134,7 +144,8 @@ Rules:
 5. Append one line to \`log.md\` for each change you make.
 6. Changing a stated opinion needs a person: write the proposal to \`proposed.md\` instead.
 7. When the user tells you something to keep, or shares material, run \`the-vault stage --name <slug> --stdin\` (text on stdin). It is routed to \`raw/\` and placed on a page automatically. Never write into \`raw/\` by hand.
-
+${notes ? `8. The notes outside this folder are the user's own. Search and read them, and link them as \`[[Note name]]\`. Edit, move or rename one only when the user asks for that; otherwise write the suggestion to \`proposed.md\`.
+` : ''}
 Layout: \`inbox/\` staged notes, \`raw/\` sources (\`raw/session-knowledge/\` is read from your sessions), \`wiki/\` pages, \`index.md\` catalog, \`hot.md\` active items, \`log.md\` history, \`vault.yaml\` config. Run \`the-vault lint\` before finishing.
 
 ${COMPACT_INSTRUCTIONS}`,
@@ -158,17 +169,27 @@ function insideGit(dir) {
 
 /**
  * Create a vault. Never overwrites: an existing vault.yaml is an error, any other existing file is skipped.
- * @param {{dir: string, name?: string, types?: string[], hooks?: boolean, git?: boolean, bin?: string, date?: string}} o
- * @returns {{root: string, created: string[], skipped: string[], hooks: string | null, git: boolean}}
+ * With `obsidian`, `dir` is an existing Obsidian vault: the new vault goes in its `the-vault/` folder and reads the
+ * notes around it. No existing file is changed.
+ * @param {{dir: string, obsidian?: boolean, exclude?: string[], name?: string, types?: string[], hooks?: boolean, git?: boolean, bin?: string, date?: string}} o
+ * @returns {{root: string, created: string[], skipped: string[], hooks: string | null, git: boolean, notes: {dir: string, exclude: string[]} | null}}
  */
 export function initVault(o) {
-  const root = path.resolve(o.dir);
+  const base = path.resolve(o.dir);
+  const root = o.obsidian ? path.join(base, NOTES_FOLDER) : base;
+  if (o.obsidian && !fs.existsSync(path.join(base, '.obsidian'))) {
+    throw new Error(`${base} is not an Obsidian vault (no .obsidian folder). Give the folder you open in Obsidian`);
+  }
   if (fs.existsSync(path.join(root, 'vault.yaml'))) {
     throw new Error(`${root} already has a vault.yaml; not touching it`);
   }
-  const name = cleanName(o.name || path.basename(root)) || 'vault';
+  const asked = o.obsidian ? (o.exclude || []).map((x) => x.trim()).filter(Boolean) : [];
+  const missing = asked.length ? unmatchedExcludes(base, asked) : [];
+  if (missing.length) throw new Error(`nothing in ${base} is called ${missing.map((m) => `"${m}"`).join(', ')}, so it can't be kept out. Nothing was created`);
+  const notes = o.obsidian ? { dir: base, exclude: [...new Set([...obsidianExcludes(base), ...asked])] } : null;
+  const name = cleanName(o.name || path.basename(base)) || 'vault';
   const types = o.types && o.types.length ? parseTypes(o.types) : [...DEFAULTS.types].filter((t) => t !== 'plan');
-  const files = templates({ name, types, date: o.date || today() });
+  const files = templates({ name, types, date: o.date || today(), notes });
   const created = [];
   const skipped = [];
   fs.mkdirSync(root, { recursive: true });
@@ -185,7 +206,7 @@ export function initVault(o) {
   let hooks = null;
   if (o.hooks && o.bin) hooks = installHooks(root, o.bin);
   let git = false;
-  if (o.git !== false && !insideGit(root)) {
+  if (o.git !== false && !notes && !insideGit(root)) {
     try {
       execFileSync('git', ['-C', root, 'init', '-q'], { stdio: 'ignore' });
       git = true;
@@ -193,5 +214,5 @@ export function initVault(o) {
       /* git not available: fine */
     }
   }
-  return { root, created, skipped, hooks, git };
+  return { root, created, skipped, hooks, git, notes };
 }
