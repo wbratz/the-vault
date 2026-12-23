@@ -80,7 +80,7 @@ export const NOTES_FOLDER = 'the-vault';
 function servesNotes(root, dir) {
   if (!fs.existsSync(path.join(root, 'vault.yaml'))) return false;
   try {
-    const p = loadConfig(root).notes.path;
+    const p = (parseYaml(fs.readFileSync(path.join(root, 'vault.yaml'), 'utf8')).notes || {}).path;
     return !!p && path.resolve(root, String(p)) === dir;
   } catch {
     return false; // a vault.yaml that doesn't parse is `doctor`'s to report
@@ -112,8 +112,36 @@ export function stateDir(root) {
 export function loadConfig(root) {
   const file = path.join(root, 'vault.yaml');
   const user = fs.existsSync(file) ? parseYaml(fs.readFileSync(file, 'utf8')) : {};
-  return structuredClone(merge(DEFAULTS, user)); // never hand out the shared defaults: a caller may edit its copy
+  const config = structuredClone(merge(DEFAULTS, user)); // never hand out the shared defaults: a caller may edit its copy
+  if (config.notes && config.notes.path) {
+    // Inside a person's notes, every folder the-vault writes to must be its own.
+    for (const [k, d] of Object.entries(config.dirs)) {
+      if (!within(root, path.resolve(root, String(d)))) throw new ConfigError(`vault.yaml: dirs.${k} (${d}) is outside ${root}. With \`notes:\` set, the-vault writes only inside its own folder. To read a folder of notes, leave dirs alone: notes.path already covers it.`);
+    }
+  }
+  return config;
 }
+
+/** A setting that would be unsafe to run with. The message is for the person. */
+export class ConfigError extends Error {}
+
+const real = (p) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    const up = path.dirname(p);
+    return up === p ? p : path.join(real(up), path.basename(p));
+  }
+};
+
+/** Is `file` really under `root`, links followed? @param {string} root @param {string} file */
+export function within(root, file) {
+  const r = path.relative(real(root), real(file));
+  return r !== '' && r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r);
+}
+
+/** May the-vault write to this page? Inside a person's notes, a page that is a link to one of them is not ours. */
+export const writable = (root, config, file) => !(config.notes && config.notes.path) || within(root, file);
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.claude', '.obsidian']);
 

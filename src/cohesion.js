@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk, rel as relTo, stateDir } from './config.js';
+import { walk, rel as relTo, stateDir, writable } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { extract, BinaryUnavailable } from './llm.js';
 import { norm } from './transcripts.js';
-import { noteFiles, readNote, isDated, linkTo } from './notes.js';
+import { noteFiles, readNote, isDated, linker } from './notes.js';
 
 /**
  * Cohesion: pages checked against each other. Lint checks a page alone; nothing else notices that two pages
@@ -124,7 +124,7 @@ export function relatedPairs(root, config, opts = {}) {
       pairs.push({ a, b, score: Number(score.toFixed(3)), shared, linked: A.links.has(B.stem) || B.links.has(A.stem), sharedAbout: common, crossLane: A.lane !== B.lane, crossType: A.type !== B.type });
     }
   }
-  pairs.push(...notePairs(root, config, docs, pages, minScore, minShared, cc.link_min_score ?? MIN_LINK_SCORE));
+  for (const p of notePairs(root, config, docs, pages, minScore, minShared, cc.link_min_score ?? MIN_LINK_SCORE)) pairs.push(p);
   pairs.sort((x, y) => y.score - x.score || (x.a < y.a ? -1 : 1) || (x.b < y.b ? -1 : 1));
   return { pairs, pages };
 }
@@ -140,6 +140,7 @@ const telling = (t) => /\S\s+\S/.test(t) || (t.length >= 6 && !STOP.has(t.toLowe
  */
 function notePairs(root, config, docs, pages, minScore, minShared, linkScore) {
   const files = noteFiles(root, config);
+  const link = files.length ? linker(root, config) : null;
   const out = [];
   docs = docs.filter((d) => !d.about.has('this vault')); // the starter page explains the-vault: no note is about it
   for (const f of docs.length ? files : []) {
@@ -163,7 +164,7 @@ function notePairs(root, config, docs, pages, minScore, minShared, linkScore) {
       const alike = score >= minScore && shared.length >= minShared;
       const named = !!rx && rx.test(stripBlock(pages.get(d.rel).text));
       if (!alike && !named) continue;
-      if (!pages.has(rel)) pages.set(rel, { type: 'note', text, abs: f, link: linkTo(root, config, f, files) });
+      if (!pages.has(rel)) pages.set(rel, { type: null, text, abs: f, theirs: true, title: n.title, link: link(f) });
       const [a, b] = [d.rel, rel].sort();
       out.push({ a, b, score: Number(Math.max(score, named ? linkScore : 0).toFixed(3)), shared, linked: stems.some((s) => d.links.has(s)) || links.has(d.stem), sharedAbout: [], crossLane: true, crossType: true, nameOnly: !alike });
     }
@@ -199,6 +200,7 @@ export function planLinks(pairs, { minScore = MIN_LINK_SCORE, maxPerPage = MAX_P
 }
 
 function titleOf(root, rel, pages) {
+  if (pages.get(rel)?.theirs) return pages.get(rel).title;
   const body = parseFrontmatter((pages.get(rel) || { text: '' }).text).body;
   const m = /^#\s+(.+)$/m.exec(body);
   return m ? m[1].trim() : path.basename(rel, '.md');
@@ -216,12 +218,12 @@ function renderBlock(from, targets, root, pages) {
  */
 export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } = {}) {
   const cc = config.cohesion || {};
-  const plan = planLinks(pairs, { minScore: cc.link_min_score ?? MIN_LINK_SCORE, maxPerPage: cc.max_links ?? MAX_PER_PAGE, isNote: (r) => pages.get(r)?.type === 'note' });
+  const plan = planLinks(pairs, { minScore: cc.link_min_score ?? MIN_LINK_SCORE, maxPerPage: cc.max_links ?? MAX_PER_PAGE, isNote: (r) => !!pages.get(r)?.theirs });
   const never = new Set((config.authority && config.authority.never) || []);
   const res = { pages: 0, links: 0, unchanged: 0, skipped: 0 };
   for (const [rel, targets] of [...plan].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const pg = pages.get(rel);
-    if (!pg || pg.type === 'note' || never.has(pg.type)) {
+    if (!pg || pg.theirs || never.has(pg.type) || !writable(root, config, pg.abs)) {
       res.skipped++;
       continue;
     }
@@ -239,6 +241,16 @@ export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } =
       fs.utimesSync(pg.abs, st.atime, st.mtime);
       pg.text = next;
     }
+  }
+  // A link to a note must go when the note is kept out, renamed or removed, even if the page has no other link left.
+  for (const [rel, pg] of config.notes && config.notes.path ? pages : []) {
+    if (plan.has(rel) || pg.theirs || !pg.text.includes(BEGIN) || never.has(pg.type) || !writable(root, config, pg.abs)) continue;
+    res.pages++;
+    if (dryRun) continue;
+    const st = fs.statSync(pg.abs);
+    pg.text = `${stripBlock(pg.text).replace(/\n+$/, '')}\n`;
+    fs.writeFileSync(pg.abs, pg.text);
+    fs.utimesSync(pg.abs, st.atime, st.mtime);
   }
   return res;
 }

@@ -54,10 +54,10 @@ stale_days: ${DEFAULTS.stale_days}
 ${notes ? `# Your own notes. The agent can search and read them; the-vault never writes to them.
 notes:
   path: ..
-  # Folders or notes to keep out of search and out of the nightly comparison. A bare name matches at any depth.
+  # Folders or notes to keep out of search and the nightly loop. A bare name matches at any depth, /Name only at the top.
   exclude: [${notes.exclude.map(yamlString).join(', ')}]
 git:
-  commit: false            # true: commit this folder's own files after each run
+  commit: false            # true: commit this folder's own files after each run (never pushes a repo it only sits in)
 ` : ''}# The automatic loop (the-vault tick) has working defaults. Uncomment to tune:
 # session_knowledge:
 #   settle_hours: 6        # a session is read this long after you stop typing in it
@@ -172,7 +172,7 @@ function insideGit(dir) {
  * With `obsidian`, `dir` is an existing Obsidian vault: the new vault goes in its `the-vault/` folder and reads the
  * notes around it. No existing file is changed.
  * @param {{dir: string, obsidian?: boolean, exclude?: string[], name?: string, types?: string[], hooks?: boolean, git?: boolean, bin?: string, date?: string}} o
- * @returns {{root: string, created: string[], skipped: string[], hooks: string | null, git: boolean, notes: {dir: string, exclude: string[]} | null}}
+ * @returns {{root: string, created: string[], skipped: string[], hooks: string | null, git: boolean, notes: {dir: string, exclude: string[], notCopied: string[]} | null}}
  */
 export function initVault(o) {
   const base = path.resolve(o.dir);
@@ -186,7 +186,8 @@ export function initVault(o) {
   const asked = o.obsidian ? (o.exclude || []).map((x) => x.trim()).filter(Boolean) : [];
   const missing = asked.length ? unmatchedExcludes(base, asked) : [];
   if (missing.length) throw new Error(`nothing in ${base} is called ${missing.map((m) => `"${m}"`).join(', ')}, so it can't be kept out. Nothing was created`);
-  const notes = o.obsidian ? { dir: base, exclude: [...new Set([...obsidianExcludes(base), ...asked])] } : null;
+  const theirs = o.obsidian ? obsidianExcludes(base) : null;
+  const notes = theirs ? { dir: base, exclude: [...new Set([...theirs.exclude, ...asked])], notCopied: theirs.notCopied } : null;
   const name = cleanName(o.name || path.basename(base)) || 'vault';
   const types = o.types && o.types.length ? parseTypes(o.types) : [...DEFAULTS.types].filter((t) => t !== 'plan');
   const files = templates({ name, types, date: o.date || today(), notes });

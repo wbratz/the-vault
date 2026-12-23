@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findRoot, loadConfig } from '../src/config.js';
+import { findRoot, loadConfig, ConfigError } from '../src/config.js';
 import { runHook } from '../src/hook.js';
 import { configureCodexHooks, inspectCodexHooks } from '../src/install-codex.js';
 import { activation } from '../src/hosts/index.js';
@@ -118,7 +118,13 @@ function need() {
     process.stderr.write('no vault.yaml found here or above; set VAULT_ROOT or run from inside a vault\n');
     process.exit(2);
   }
-  return { root, config: loadConfig(root) };
+  try {
+    return { root, config: loadConfig(root) };
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
 }
 
 function flag(args, name) {
@@ -488,7 +494,7 @@ switch (cmd) {
       } catch (e) {
         sched = `\n  schedule failed: ${e.message}. The session-start catch-up still runs the loop.`;
       }
-      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks} (only sessions started inside the vault get them)` : ''}${r.notes ? `\n  your notes in ${r.notes.dir} are searchable and never written to${r.notes.exclude.length ? `; kept out: ${r.notes.exclude.join(', ')}` : ''}` : ''}${globalHooks ? `\n  hooks written to ${globalHooks.file}: every project's sessions now use this vault` : ''}${sched}\n\nNext: open Claude Code (in any project if you installed the hooks for every project, else inside the vault), read wiki/how-this-vault-works.md, ${r.notes ? 'or search your notes now: the-vault search "<terms>"' : 'add a source to raw/, then run: the-vault lint'}\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks} (only sessions started inside the vault get them)` : ''}${r.notes ? `\n  your notes in ${r.notes.dir} are searchable and never written to${r.notes.exclude.length ? `; kept out: ${r.notes.exclude.join(', ')}` : ''}${r.notes.notCopied.length ? `\n  Obsidian also hides these patterns, which the-vault can't copy, so notes they cover ARE searchable: ${r.notes.notCopied.join(', ')}. Add folders to notes.exclude in vault.yaml` : ''}` : ''}${globalHooks ? `\n  hooks written to ${globalHooks.file}: every project's sessions now use this vault` : ''}${sched}\n\nNext: open Claude Code (in any project if you installed the hooks for every project, else inside the vault), read wiki/how-this-vault-works.md, ${r.notes ? 'or search your notes now: the-vault search "<terms>"' : 'add a source to raw/, then run: the-vault lint'}\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
     } catch (e) {
       process.stderr.write(`init failed: ${e.message}\n`);
       process.exit(2);

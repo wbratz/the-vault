@@ -13,7 +13,11 @@
 - **`--exclude "Journal,Work/HR"`** keeps folders out of search and the nightly loop. Obsidian's template folders and "Excluded files" are picked up. A name that matches nothing stops `init`, and `doctor` warns about it later.
 - A session started anywhere inside the Obsidian vault finds the vault in it.
 
-A vault without a `notes:` setting works as before.
+A vault without a `notes:` setting works as before, apart from these fixes:
+
+- Search finds words in any alphabet, accents included. It read only A-Z and digits.
+- `git.commit` works when the vault is a folder inside a larger repository. It failed with a pathspec error. Such a vault is never pulled or pushed.
+- Lint accepts a link to a page with `#` in its name, no longer stalls on a very long line of brackets, and doesn't take git's index lock.
 
 ## 0.8.0 (2026-12-18)
 

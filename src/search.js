@@ -14,9 +14,9 @@ import { norm } from './transcripts.js';
  */
 export function tokenize(s) {
   const out = [];
-  for (const word of s.match(/[A-Za-z0-9]+(?:[_\-.][A-Za-z0-9]+)*/g) || []) {
+  for (const word of s.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+(?:[_\-.][\p{L}\p{M}\p{N}]+)*/gu) || []) {
     const spaced = word.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-    const parts = spaced.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const parts = spaced.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
     out.push(...parts);
     if (parts.length > 1) out.push(parts.join(''));
   }
@@ -31,7 +31,7 @@ function count(tokens) {
 
 /**
  * @param {string} root @param {any} config
- * @param {{raw?: boolean}} opts
+ * @param {{raw?: boolean, notes?: boolean}} opts
  */
 function loadDocs(root, config, opts) {
   const wikiFiles = walk(path.join(root, config.dirs.wiki));
@@ -48,7 +48,7 @@ function loadDocs(root, config, opts) {
   }
   const files = [...new Set([...wikiFiles, ...rawFiles, ...(opts.raw ? sources : []), ...lane])];
   const wikiSet = new Set(wikiFiles);
-  const notes = noteFiles(root, config).map((file) => noteDoc(root, file)).filter(Boolean);
+  const notes = (opts.notes === false ? [] : noteFiles(root, config)).map((file) => noteDoc(root, file)).filter(Boolean);
   return notes.concat(files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
@@ -136,7 +136,7 @@ function scoreDocs(docs, terms) {
  * found by another; pages tagged with a named term or anything below it in the hierarchy are included. The
  * returned array carries `notes` (a name that means two things here).
  * @param {string} root @param {any} config @param {string} query
- * @param {{limit?: number, raw?: boolean, now?: number, expand?: boolean}} [opts]
+ * @param {{limit?: number, raw?: boolean, now?: number, expand?: boolean, notes?: boolean}} [opts] `notes: false` leaves a person's own notes out
  */
 export function search(root, config, query, opts = {}) {
   const limit = opts.limit ?? 8;

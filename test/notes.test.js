@@ -18,6 +18,8 @@ import { doctor } from '../src/doctor.js';
 import { tick } from '../src/tick.js';
 import { stage } from '../src/inbox.js';
 import { runHook } from '../src/hook.js';
+import { runIntegrate } from '../src/integrate.js';
+import { gitSync } from '../src/gitsync.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bin/the-vault.js');
 const RETRY = 'The worker retries failed deliveries with exponential backoff, capped attempts, jitter, idempotency keys, dead letter queue, poison messages and visibility timeout settings for every consumer group.';
@@ -82,7 +84,8 @@ test('init --obsidian adds one folder, changes nothing else, and lints clean', (
   assert.deepEqual(snapshot(dir), before);
   assert.deepEqual(fs.readdirSync(dir).filter((x) => !top.includes(x)), ['the-vault']);
   assert.equal(r.git, false, 'no git repository is made inside someone’s notes');
-  assert.deepEqual(r.notes.exclude, ['Templates', 'Archive', 'Journal']); // Obsidian's own settings, then ours
+  assert.deepEqual(r.notes.exclude, ['/Templates', '/Archive', 'Journal']); // Obsidian's own settings, then ours
+  assert.deepEqual(r.notes.notCopied, ['/^scratch/']);
   const cfg = loadConfig(r.root);
   assert.equal(cfg.git.commit, false);
   assert.deepEqual(lint(r.root, cfg), []);
@@ -241,7 +244,7 @@ test('doctor counts the notes and warns when an exclude name matches nothing; a 
   const find = () => doctor(root, loadConfig(root), { env: { PATH: '' }, home: fs.mkdtempSync(path.join(os.tmpdir(), 'h-')), run: () => ({ status: 1, stdout: '' }) }).filter((f) => f.name === 'notes');
   assert.equal(noteFiles(root, loadConfig(root)).length, 6);
   assert.deepEqual(find().map((f) => f.level), ['ok']);
-  assert.match(find()[0].message, /6 of your notes are searchable, read-only; kept out: Templates, Archive, Journal/);
+  assert.match(find()[0].message, /6 of your notes are searchable, read-only; kept out: \/Templates, \/Archive, Journal/);
   fs.renameSync(path.join(dir, 'Journal'), path.join(dir, 'Diary'));
   assert.deepEqual(find().map((f) => f.level), ['ok', 'warn']);
   const y = path.join(root, 'vault.yaml');
@@ -266,8 +269,154 @@ test('CLI: init --obsidian, then search from inside the notes', () => {
   const run = (args, cwd) => spawnSync(process.execPath, [BIN, ...args], { cwd, env, encoding: 'utf8' });
   const ok = run(['init', '--obsidian', dir, '--exclude', 'Journal', '--yes'], os.tmpdir());
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /searchable and never written to; kept out: Templates, Archive, Journal/);
+  assert.match(ok.stdout, /searchable and never written to; kept out: \/Templates, \/Archive, Journal/);
   assert.match(run(['search', 'backoff rules'], path.join(dir, 'Projects')).stdout, /^\.\.\/Projects\/Retry policy\.md/);
   assert.equal(run(['init', '--obsidian', dir, '--yes'], os.tmpdir()).status, 2, 'a second init changes nothing');
   assert.equal(run(['init', '--obsidian', os.tmpdir(), '--yes'], os.tmpdir()).status, 2);
+});
+
+// ---------------------------------------------------------------- found by an independent review of this feature
+
+const posix = process.platform !== 'win32';
+const yaml = (root, fn) => fs.writeFileSync(path.join(root, 'vault.yaml'), fn(fs.readFileSync(path.join(root, 'vault.yaml'), 'utf8')));
+const none = () => ({ contradicts: false, items: [], tags: [], proposals: [], results: [], facts: [] });
+const quiet = () => ({ ...process.env, VAULT_PROJECTS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'proj-')), VAULT_PRIVATE_SESSIONS: path.join(os.tmpdir(), 'none') });
+
+test('dirs: may not point at the person’s folders, by path or by link', () => {
+  const { dir, root } = setup({ 'Inbox/Call mum.md': 'x\n' });
+  yaml(root, (y) => `${y}\ndirs:\n  inbox: ../Inbox\n`);
+  assert.throws(() => loadConfig(root), /dirs\.inbox .* is outside/);
+  const cli = spawnSync(process.execPath, [BIN, 'tick', '--no-git'], { cwd: root, encoding: 'utf8', env: { ...quiet(), VAULT_LLM_CMD: 'false' } });
+  assert.equal(cli.status, 2);
+  assert.match(cli.stderr, /^vault\.yaml: dirs\.inbox/);
+  assert.ok(fs.existsSync(path.join(dir, 'Inbox/Call mum.md')));
+  if (posix) {
+    yaml(root, (y) => y.replace('../Inbox', 'linked'));
+    fs.symlinkSync(path.join(dir, 'Inbox'), path.join(root, 'linked'));
+    assert.throws(() => loadConfig(root), /outside/);
+  }
+});
+
+test('a wiki page that is a link to a note is never written', { skip: !posix }, () => {
+  const { dir, root, cfg } = setup({ 'Billing.md': WIKI.replace('about: [deliveries]', 'about: [billing]') });
+  write(root, 'wiki/deliveries.md', WIKI);
+  fs.symlinkSync(path.join(dir, 'Billing.md'), path.join(root, 'wiki/billing.md'));
+  stage(root, cfg, { name: 'notes-x', text: 'Billing runs at 02:00.' });
+  const before = snapshot(dir);
+  const runner = (p, { schema }) => (schema.properties.facts ? { facts: [{ fact: 'Billing runs at 02:00.', about: ['billing'] }] } : schema.properties.heading ? { skip: false, heading: 'H', markdown: '- Billing runs at 02:00.' } : { ...none(), category: 'notes' });
+  assert.ok(tick(root, cfg, { runner, env: quiet() }).ok);
+  assert.deepEqual(snapshot(dir), before);
+});
+
+test('an accented name is kept out in either Unicode form, and found by either', () => {
+  const nfd = 'Prive\u0301';
+  const nfcName = nfd.normalize('NFC');
+  assert.ok(isExcluded(`${nfd}/diary.md`, [nfcName]));
+  assert.ok(isExcluded(`${nfcName}/diary.md`, [`/${nfd}/`]));
+  const { root, cfg } = setup({ [`${nfd}/diary.md`]: 'plum\n', 'Cafe\u0301.md': 'x\n' }, { exclude: ['Journal', nfcName] });
+  assert.deepEqual(paths(root, cfg, 'plum'), []);
+  assert.equal(paths(root, cfg, 'Caf\u00e9').length, 1);
+});
+
+test('exclude: top-level only with a slash, stray spaces, doubled slashes and /* are read as meant', () => {
+  assert.equal(isExcluded('Projects/Archive/x.md', ['/Archive']), false);
+  assert.ok(isExcluded('Archive/x.md', ['/Archive']));
+  for (const e of ['Journal ', 'Journal/*', 'Journal/**', './Journal']) assert.ok(isExcluded('Journal/x.md', [e]), e);
+  assert.ok(isExcluded('Work/HR/x.md', ['Work//HR']));
+  assert.ok(isExcluded('Work/HR/x.md', ['Work\\HR']));
+});
+
+test('a link to a note goes away once the note is kept out, renamed or removed', () => {
+  const { dir, root, cfg } = setup({ 'Private/Merger plans.md': 'secret\n' });
+  write(root, 'wiki/a.md', page('concept', 'a', `# A\n\nSee the merger plans. ${Array.from({ length: 45 }, (_, k) => `termx${k}`).join(' ')}\n`));
+  runCohesion(root, cfg, { linksOnly: true });
+  const read = () => fs.readFileSync(path.join(root, 'wiki/a.md'), 'utf8');
+  assert.match(read(), /\[\[Merger plans\]\]/);
+  yaml(root, (y) => y.replace('"Journal"', '"Journal", "Private"'));
+  runCohesion(root, loadConfig(root), { linksOnly: true });
+  assert.doesNotMatch(read(), /\[\[Merger plans\]\]|see-also/);
+  assert.ok(dir);
+});
+
+test('a page type called "note" is an ordinary page', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v-'));
+  for (const n of ['a', 'b']) write(root, `wiki/${n}.md`, page('note', n, `# ${n}\n\n${RETRY} ${RETRY}\n`));
+  write(root, 'vault.yaml', 'types: [note]\n');
+  assert.equal(runCohesion(root, loadConfig(root), { linksOnly: true }).linked.pages, 2);
+});
+
+test('a link is exact when our own page or a kept-out note has the same name, and possible when the name has a #', () => {
+  const { root, cfg } = setup({ 'Projects/Billing api.md': 'x\n', 'Journal/Queue design.md': 'x\n', 'C# style guide.md': 'x\n' });
+  write(root, 'wiki/billing api.md', WIKI.replace('Follows the queue design.', 'Follows the queue design, the billing api and the C# style guide.'));
+  runCohesion(root, cfg, { linksOnly: true });
+  const text = fs.readFileSync(path.join(root, 'wiki/billing api.md'), 'utf8');
+  assert.match(text, /\[\[Projects\/Billing api\|Billing api\]\]/);
+  assert.match(text, /\[\[Projects\/Queue design\|Queue design\]\]/);
+  assert.match(text, /\[C# style guide\]\(<\.\.\/\.\.\/C%23 style guide\.md>\)/);
+  assert.deepEqual(lint(root, cfg).filter((f) => f.check === 'links'), []);
+});
+
+test('git: a vault inside a larger repository commits only its own files and never pulls or pushes', () => {
+  const { dir, root } = setup();
+  const git = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', 'Projects');
+  const r = gitSync(root, { git: { commit: true, push: true } }, {});
+  assert.ok(r.committed);
+  assert.match(r.note, /not pushed: the vault is a folder inside a larger repository/);
+  const files = git('show', '--name-only', '--format=', 'HEAD').stdout.trim().split('\n');
+  assert.ok(files.length > 3 && files.every((f) => f.startsWith('the-vault/')), files.join());
+  assert.match(git('status', '--porcelain').stdout, /^A  .*Projects/m, 'what the person had staged is still staged');
+});
+
+test('many notes on a subject do not stop a fact reaching its page', () => {
+  const extra = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`N/n${i}.md`, 'kestrel drains the ledger queue at noon\n']));
+  const { root, cfg } = setup(extra);
+  write(root, 'wiki/one.md', page('reference', 'paint, kestrel', '# One\n\nColour is blue.\n'));
+  write(root, 'wiki/two.md', page('reference', 'ledger, kestrel', '# Two\n\nThe ledger queue.\n'));
+  write(root, 'raw/notes/s.md', 'kestrel drains the ledger queue at noon\n');
+  const runner = (p, { schema }) => (schema.properties.facts ? { facts: [{ fact: 'kestrel drains the ledger queue at noon', about: ['kestrel'] }] } : { skip: false, heading: 'H', markdown: '- kestrel drains the ledger queue at noon' });
+  const r = runIntegrate(root, cfg, { runner, env: quiet() });
+  assert.deepEqual([r.applied.length, r.unplaced], [1, 0]);
+});
+
+test('a folder that can’t be opened is passed over', { skip: !posix || process.getuid?.() === 0 }, () => {
+  const { dir, root, cfg } = setup({ 'Locked/x.md': 'x\n', 'Shut.md': 'x\n' });
+  fs.chmodSync(path.join(dir, 'Locked'), 0);
+  fs.chmodSync(path.join(dir, 'Shut.md'), 0);
+  try {
+    assert.ok(paths(root, cfg, 'backoff rules').length);
+    lint(root, cfg);
+    runCohesion(root, cfg, { linksOnly: true });
+    doctor(root, cfg, { env: { PATH: '' }, home: dir, run: () => ({ status: 1, stdout: '' }) });
+  } finally {
+    fs.chmodSync(path.join(dir, 'Locked'), 0o755);
+    fs.chmodSync(path.join(dir, 'Shut.md'), 0o644);
+  }
+});
+
+test('an alias keeps its comma in a list and is split only in a plain line', () => {
+  assert.deepEqual(readNote('---\naliases: ["Smith, John", Jo]\n---\n', 'a.md').aliases, ['Smith, John', 'Jo']);
+  assert.deepEqual(readNote('---\nup: {a: 1}\n- odd\naliases: ["Smith, John", Jo]\n---\n', 'a.md').aliases, ['Smith, John', 'Jo']);
+  assert.deepEqual(readNote('---\naliases: one, two\n---\n', 'a.md').aliases, ['one', 'two']);
+});
+
+test('a very long line of unclosed links does not stall lint', () => {
+  const { root, cfg } = setup({ 'Long.md': '[[x '.repeat(25000) });
+  write(root, 'wiki/long.md', page('concept', 'l', `# L\n\n${'[[x '.repeat(25000)}\n`));
+  const t = Date.now();
+  lint(root, cfg);
+  assert.ok(Date.now() - t < 2500, `${Date.now() - t} ms`);
+});
+
+test('notes in other alphabets are found by name', () => {
+  const { root, cfg } = setup({ 'Планы на год.md': 'x\n', '会議.md': 'x\n' });
+  assert.equal(paths(root, cfg, 'планы')[0], '../Планы на год.md');
+  assert.equal(paths(root, cfg, '会議')[0], '../会議.md');
+});
+
+test('lint does not report a [[test]] in a saved source, which is never edited', () => {
+  const { root, cfg } = setup();
+  write(root, 'raw/notes/script.md', 'if [[ -f x ]]; then\n');
+  assert.deepEqual(lint(root, cfg), []);
 });

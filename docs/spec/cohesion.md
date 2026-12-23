@@ -33,4 +33,4 @@ The tick's `cohesion` step runs it after `tags`. By hand: `the-vault cohesion [-
 
 ## Not built
 
-A pair that stops being related keeps its old See-also block (it is rewritten only when the page is in the plan). The relatedness is word overlap: two pages about one subject in different words can be missed, and the vocabulary only helps pairing across folders.
+A pair that stops being related keeps its old See-also block (it is rewritten only when the page is in the plan). In a vault with `notes:`, a page left with no related page loses its block, so a link to a note that was kept out, renamed or removed goes too. The relatedness is word overlap: two pages about one subject in different words can be missed, and the vocabulary only helps pairing across folders.
