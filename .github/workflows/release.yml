@@ -1,0 +1,50 @@
+# Push a version tag (v0.9.0) and this publishes it to npm and creates the GitHub release.
+# npm trusts this file by name (npmjs.com, package settings, Trusted Publisher), so there is no token and no login.
+# Renaming this file breaks publishing until that setting is changed too.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: The tag, the package and the changelog must agree, and the commit must be on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          node scripts/release-notes.js "$GITHUB_REF_NAME" > /dev/null
+      - run: npm run check
+      - run: npm test
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm checks this instead of a token
+      contents: write # the GitHub release
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish to npm (skipped when a rerun finds it already there)
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "the-vault@$version" version 2>/dev/null)" = "$version" ]; then echo "already on npm"; else npm publish; fi
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-notes.js "$GITHUB_REF_NAME" > notes.md
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$(node scripts/release-notes.js "$GITHUB_REF_NAME" --title)" --notes-file notes.md
