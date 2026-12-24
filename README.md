@@ -121,6 +121,13 @@ the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
 - **The nightly loop never writes to your notes.** If one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
 - **Rules that fire on a file edit go on pages in `the-vault/`.** Your own notes are found by search.
 
+Then just work as usual:
+
+1. Open Claude Code in any project and ask: *"What do my notes say about the retry policy?"*
+2. To save something, say: *"Remember that staging uses port 5433."*
+3. Each morning, look at `the-vault/proposed.md` in Obsidian. It lists notes that look out of date and rules learned from your corrections. You decide what to change.
+4. To check that it's running: `the-vault doctor`
+
 Needs 0.9.0 or newer (`the-vault --version`). More: [Obsidian](docs/spec/obsidian.md).
 
 ## See it work
