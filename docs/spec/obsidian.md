@@ -6,7 +6,7 @@
 
 ```bash
 npm i -g the-vault
-the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
+the-vault init --obsidian ~/MyVault --hooks --schedule
 ```
 
 ## What changes in your vault
@@ -40,7 +40,7 @@ Rules that fire on an edit or a command ([file triggers](file-triggers.md)) are 
 
 ## What stays out
 
-- Folders and notes you name with `--exclude`, or in `the-vault/vault.yaml`:
+- Folders and notes you name when setup asks, with `--exclude "Folder name, Other folder"`, or in `the-vault/vault.yaml`:
 
   ```yaml
   notes:

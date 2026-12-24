@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (2026-12-24)
+
+### Fix the Obsidian setup command in the README
+
+The command had `--exclude "Journal"` in it, and setup stops when no folder has that name, so pasting it failed for anyone without a `Journal` folder. It is gone from the command: setup lists your folders and asks which to keep private. No code changed.
+
 ## 0.9.0 (2026-12-24)
 
 ### Add the-vault to an Obsidian vault you already use

@@ -112,11 +112,11 @@ Keep your vault and add this to it:
 
 ```bash
 npm i -g the-vault
-the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
+the-vault init --obsidian ~/MyVault --hooks --schedule
 ```
 
 - **It adds one folder**, `the-vault/`, and changes nothing else in your vault.
-- **Your notes become searchable** for the agent, by name, alias, tag or text. `--exclude` keeps private folders out of search.
+- **Your notes become searchable** for the agent, by name, alias, tag or text. Setup lists your folders and asks which to keep private; to skip the question, add `--exclude "Folder name"`.
 - **What it learns goes in that folder**, with `[[links]]` to your notes, so it shows up in your graph.
 - **The nightly loop never writes to your notes.** If one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
 - **Rules that fire on a file edit go on pages in `the-vault/`.** Your own notes are found by search.

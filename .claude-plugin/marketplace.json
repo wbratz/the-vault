@@ -8,7 +8,7 @@
       "name": "the-vault",
       "source": "./",
       "description": "Session-start router, standing rules, file and command triggers, and tool routes for a Markdown knowledge vault.",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "category": "productivity",
       "tags": ["context-engineering", "knowledge-management", "hooks"]
     }
