@@ -16,7 +16,7 @@
 
 Plain Markdown in your repo · no database, no server, no API key · zero dependencies
 
-[Quick start](#quick-start) · [See it work](#see-it-work) · [Long sessions](#long-sessions-dont-forget) · [How it works](#how-it-works) · [Spec](docs/spec/README.md)
+[Quick start](#quick-start) · [Obsidian](#already-use-obsidian) · [See it work](#see-it-work) · [Long sessions](#long-sessions-dont-forget) · [How it works](#how-it-works) · [Spec](docs/spec/README.md)
 
 </div>
 
@@ -74,22 +74,6 @@ Open Claude Code in any project. It now uses that vault. Check the wiring any ti
 </details>
 
 <details>
-<summary><b>Already use Obsidian?</b> Keep your vault and add this to it</summary>
-
-<br>
-
-```bash
-npm i -g the-vault
-the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
-```
-
-It adds one folder, `the-vault/`, and changes nothing else. The agent can search and read your notes by name, alias, tag or text. What it learns goes in that folder, with `[[links]]` to your notes, so it shows up in your graph. The nightly loop never writes to your notes: if one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
-
-`--exclude` keeps private folders out of search. What it covers and what it doesn't: [Obsidian](docs/spec/obsidian.md).
-
-</details>
-
-<details>
 <summary><b>Codex</b> (experimental)</summary>
 
 <br>
@@ -121,6 +105,23 @@ node ../../bin/the-vault.js tick --dry-run            # the whole loop, writes n
 ```
 
 </details>
+
+### Already use Obsidian?
+
+Keep your vault and add this to it:
+
+```bash
+npm i -g the-vault
+the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
+```
+
+- **It adds one folder**, `the-vault/`, and changes nothing else in your vault.
+- **Your notes become searchable** for the agent, by name, alias, tag or text. `--exclude` keeps private folders out of search.
+- **What it learns goes in that folder**, with `[[links]]` to your notes, so it shows up in your graph.
+- **The nightly loop never writes to your notes.** If one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
+- **Rules that fire on a file edit go on pages in `the-vault/`.** Your own notes are found by search.
+
+**Needs 0.9.0, which is not on npm yet.** Older versions don't know `--obsidian`. More: [Obsidian](docs/spec/obsidian.md).
 
 ## See it work
 

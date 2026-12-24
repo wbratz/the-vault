@@ -36,6 +36,8 @@ If a note looks wrong or out of date, the suggestion goes to `the-vault/proposed
 
 A session started anywhere inside the Obsidian vault uses it. With the global hooks, so does every other project.
 
+Rules that fire on an edit or a command ([file triggers](file-triggers.md)) are read from pages in `the-vault/` only. A rule in one of your notes is found by search.
+
 ## What stays out
 
 - Folders and notes you name with `--exclude`, or in `the-vault/vault.yaml`:
