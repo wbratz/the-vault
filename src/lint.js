@@ -8,6 +8,7 @@ import { loadTriggers } from './triggers.js';
 import { loadRoutes } from './routes.js';
 import { rulesFile, checkWhen } from './rules.js';
 import { loadVocabulary, vocabularyProblems } from './vocabulary.js';
+import { noteFiles, notesDir, readNote, wikilinks, linkResolver, allNames } from './notes.js';
 
 /** @typedef {{level: 'error'|'warning', check: string, path: string, message: string}} Finding */
 
@@ -26,20 +27,20 @@ function isExternal(target) {
 function linkTargets(text) {
   const body = stripFences(text).replace(/`[^`\n]*`/g, '');
   const out = [];
-  for (const m of body.matchAll(/\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+  for (const m of body.matchAll(/\[[^\]]{0,2000}\]\((<[^>]{1,1000}>|[^)\s]{1,1000})(?:\s+"[^"]{0,500}")?\)/g)) {
     let t = m[1];
     if (t.startsWith('<')) t = t.slice(1, -1);
     if (isExternal(t)) continue;
     t = t.split('#')[0].split('?')[0];
     if (!t) continue;
     try {
-      t = decodeURI(t);
+      t = decodeURI(t).replace(/%23/g, '#'); // decodeURI leaves it, and See-also writes it
     } catch {
       /* keep raw */
     }
     out.push(t);
   }
-  for (const m of body.matchAll(/\[doc:\s*([^\]]+)\]/g)) {
+  for (const m of body.matchAll(/\[doc:\s*([^\]]{1,1000})\]/g)) {
     const t = m[1].trim();
     if (!isExternal(t) && (t.includes('/') || t.endsWith('.md'))) out.push(t);
   }
@@ -113,6 +114,38 @@ export function lint(root, config, opts = {}) {
     }
   }
 
+  // A person's own notes around the vault: their [[links]] to our pages count, and ours to them must resolve. The
+  // notes themselves are not checked: they follow their owner's rules, not ours.
+  const dir = notesDir(root, config);
+  if (dir && fs.existsSync(dir)) {
+    const aliases = new Map();
+    const texts = [];
+    for (const f of noteFiles(root, config)) {
+      let text;
+      try {
+        text = fs.readFileSync(f, 'utf8');
+      } catch {
+        continue;
+      }
+      for (const a of readNote(text, f).aliases) if (!aliases.has(a.toLowerCase())) aliases.set(a.toLowerCase(), f);
+      texts.push([f, text]);
+    }
+    const resolve = linkResolver([...new Set([...allMd, ...allNames(root, config)])], aliases); // kept-out notes too: a link to one isn't broken
+    const ours = new Set(allMd);
+    const sources = path.join(root, config.dirs.raw) + path.sep; // never edited, so a finding there can't be fixed
+    for (const [f, text] of [...texts, ...allMd.map((x) => [x, fs.readFileSync(x, 'utf8')])]) {
+      for (const t of wikilinks(text)) {
+        const hit = resolve(t);
+        if (hit && hit !== f) referenced.add(rel(root, hit));
+        else if (!hit && ours.has(f) && !f.startsWith(sources)) add('warning', 'links', rel(root, f), `[[${t}]] matches no note`);
+      }
+      if (!ours.has(f)) for (const t of linkTargets(text)) {
+        const hit = resolveTarget(dir, f, t);
+        if (hit) referenced.add(rel(root, hit));
+      }
+    }
+  }
+
   // Orphans
   for (const p of wikiPaths) {
     if (ROOT_PAGES.has(p)) continue;
@@ -169,7 +202,7 @@ export function lint(root, config, opts = {}) {
 /** Files under raw/ that git shows as modified or deleted (committed or not). */
 function rawChanges(root, config) {
   const rawDir = config.dirs.raw;
-  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
   try {
     git('rev-parse', '--is-inside-work-tree');
   } catch {

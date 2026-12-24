@@ -74,6 +74,22 @@ Open Claude Code in any project. It now uses that vault. Check the wiring any ti
 </details>
 
 <details>
+<summary><b>Already use Obsidian?</b> Keep your vault and add this to it</summary>
+
+<br>
+
+```bash
+npm i -g the-vault
+the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
+```
+
+It adds one folder, `the-vault/`, and changes nothing else. The agent can search and read your notes by name, alias, tag or text. What it learns goes in that folder, with `[[links]]` to your notes, so it shows up in your graph. The nightly loop never writes to your notes: if one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
+
+`--exclude` keeps private folders out of search. What it covers and what it doesn't: [Obsidian](docs/spec/obsidian.md).
+
+</details>
+
+<details>
 <summary><b>Codex</b> (experimental)</summary>
 
 <br>
@@ -262,12 +278,13 @@ The knowledge is plain text in your repo, where you can read, diff and revert it
 - **A note you ask it to keep is searchable at once, but reaches a wiki page later.** It goes onto a page only when a page already covers the subject or a second source says the same thing.
 - **Prompt injection is reduced, not solved.** Facts come from transcripts, and an injected instruction disguised as a real fact can still get through.
 - **Recall copies your other sessions into this one.** It looks back three days, on this machine only. Keep a session out by listing it in `private-sessions.txt` ([recall](docs/spec/recall.md#privacy)).
+- **`notes.exclude` is not a lock.** It keeps a folder of your Obsidian notes out of search and the nightly loop. An agent with file access can still open a file by its path.
 - **Tested on** macOS and Linux with Node 20, 22 and 24, and Windows with Node 22.
 - **If the-vault breaks, the agent carries on.** A hook that errors lets the edit or command go ahead.
 
 ## Status
 
-**v0.8.0** hands the session's own record and its last few minutes back after a compaction. **v0.7.0** added compaction protection and experimental Codex support. On Codex, live patch denial, end-to-end learning and the compaction layers other than the handed-back record still need a live run. See the [changelog](CHANGELOG.md) and the [implementation report](docs/v007-implementation-report.md).
+**v0.9.0** adds a vault to an Obsidian vault you already use. **v0.8.0** hands the session's own record and its last few minutes back after a compaction. **v0.7.0** added compaction protection and experimental Codex support. On Codex, live patch denial, end-to-end learning and the compaction layers other than the handed-back record still need a live run. See the [changelog](CHANGELOG.md) and the [implementation report](docs/v007-implementation-report.md).
 
 ## Related
 

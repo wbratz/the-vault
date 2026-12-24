@@ -50,7 +50,7 @@ export function gitSyncSignal(root) {
     if (!isRepo(root)) return out;
     const paths = existing(root, KNOWLEDGE_PATHS);
     if (paths.length) {
-      const s = git(root, ['status', '--porcelain', '--', ...paths]);
+      const s = git(root, ['status', '--porcelain', '--', ...paths], { GIT_OPTIONAL_LOCKS: '0' });
       if (s.code === 0) out.uncommitted = s.out.split('\n').filter((l) => l.trim()).length;
     }
     const a = git(root, ['rev-list', '--count', '@{u}..HEAD']);
@@ -91,7 +91,7 @@ export function gitSync(root, config, { message = 'the-vault: tick', paths = KNO
   if (scope.length) {
     const add = git(root, ['add', '--', ...scope], env);
     if (add.code !== 0) throw new Error(`git add failed: ${add.out.trim()}`);
-    const staged = git(root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=AM'], env);
+    const staged = git(root, ['diff', '--cached', '--relative', '--name-only', '-z', '--diff-filter=AM'], env);
     if (staged.code === 0) {
       for (const rel of staged.out.split('\0').filter(Boolean)) {
         let size = 0;
@@ -107,7 +107,7 @@ export function gitSync(root, config, { message = 'the-vault: tick', paths = KNO
     }
   }
 
-  const names = scope.length ? git(root, ['diff', '--cached', '--name-only', '-z', '--', ...scope], env) : { code: 0, out: '' };
+  const names = scope.length ? git(root, ['diff', '--cached', '--relative', '--no-renames', '--name-only', '-z', '--', ...scope], env) : { code: 0, out: '' };
   r.files = names.out.split('\0').filter(Boolean).length;
   if (r.files > 0) {
     const ident = (k) => git(root, ['config', '--get', k], env).out.trim();
@@ -129,7 +129,10 @@ export function gitSync(root, config, { message = 'the-vault: tick', paths = KNO
     r.note = 'nothing to commit';
   }
 
-  if (config?.git?.push) {
+  // A pull rewrites the whole working tree. When the vault is only a folder in the repo, the rest is the person's.
+  if (config?.git?.push && git(root, ['rev-parse', '--show-prefix'], env).out.trim()) {
+    r.note = `${r.committed ? `committed ${r.files} file(s)` : r.note}; not pushed: the vault is a folder inside a larger repository`;
+  } else if (config?.git?.push) {
     const ahead = git(root, ['rev-list', '--count', '@{u}..HEAD'], env);
     const unpushed = ahead.code === 0 ? Number(ahead.out.trim()) || 0 : 0;
     if (r.committed || unpushed > 0) {

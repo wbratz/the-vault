@@ -12,6 +12,8 @@ import { catalog, captureReady, privateFiles } from './hosts/index.js';
 import { sessionsDir } from './hosts/codex.js';
 import { inspectCodexHooks, CODEX_HOOKS } from './install-codex.js';
 import { hasSecret } from './privacy.js';
+import { noteFiles, notesDir, unmatchedExcludes } from './notes.js';
+import { asList } from './frontmatter.js';
 
 const STALE_LOCK_MS = 6 * 3600 * 1000;
 
@@ -79,6 +81,18 @@ export function doctor(root, config, { env = process.env, home = os.homedir(), n
     else add('fail', 'vault.yaml', 'has no `types:` list; every page needs a type from it');
   } catch (e) {
     add('fail', 'vault.yaml', fs.existsSync(yamlFile) ? `does not parse: ${e.message}` : 'is missing; run `the-vault init`');
+  }
+
+  // the person's own notes around the vault
+  const notes = notesDir(root, config);
+  if (notes) {
+    if (!fs.existsSync(notes)) add('fail', 'notes', `${notes} (vault.yaml notes.path) does not exist`);
+    else {
+      const exclude = asList(config.notes.exclude);
+      add('ok', 'notes', `${noteFiles(root, config).length} of your notes are searchable, read-only${exclude.length ? `; kept out: ${exclude.join(', ')}` : ''}`);
+      const typo = unmatchedExcludes(notes, exclude);
+      if (typo.length) add('warn', 'notes', `notes.exclude names nothing that exists: ${typo.join(', ')}. If that was a private folder, fix the name`);
+    }
   }
 
   // claude program

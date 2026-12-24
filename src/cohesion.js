@@ -5,6 +5,7 @@ import { walk, rel as relTo, stateDir } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { extract, BinaryUnavailable } from './llm.js';
 import { norm } from './transcripts.js';
+import { noteFiles, readNote, isDated, linker } from './notes.js';
 
 /**
  * Cohesion: pages checked against each other. Lint checks a page alone; nothing else notices that two pages
@@ -16,6 +17,8 @@ import { norm } from './transcripts.js';
  *  - the top-ranked pairs are spent on a capped model check for CONTRADICTIONS. The model answers; code keeps a
  *    finding only if each quoted claim is really on its page. A contradiction goes to `proposed.md` for a person
  *    to settle; no page prose is ever edited.
+ * With a person's own notes around the vault (`notes:`), each wiki page is compared with them too. A See-also link to a
+ * note goes on the wiki page only, and a contradiction is filed like any other: a note is never written.
  * A pair checked before whose two pages have not changed since is not asked again.
  */
 
@@ -121,8 +124,52 @@ export function relatedPairs(root, config, opts = {}) {
       pairs.push({ a, b, score: Number(score.toFixed(3)), shared, linked: A.links.has(B.stem) || B.links.has(A.stem), sharedAbout: common, crossLane: A.lane !== B.lane, crossType: A.type !== B.type });
     }
   }
+  for (const p of notePairs(root, config, docs, pages, minScore, minShared, cc.link_min_score ?? MIN_LINK_SCORE)) pairs.push(p);
   pairs.sort((x, y) => y.score - x.score || (x.a < y.a ? -1 : 1) || (x.b < y.b ? -1 : 1));
   return { pairs, pages };
+}
+
+const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A title that says something when it turns up in prose: two words, or one long word that isn't a common one. */
+const telling = (t) => /\S\s+\S/.test(t) || (t.length >= 6 && !STOP.has(t.toLowerCase()));
+
+/**
+ * Wiki pages against the person's notes; two notes are never paired. A page that names a note (its title or an alias)
+ * is related to it however short the note is; that alone earns a link, not a model call. Daily notes are left out.
+ */
+function notePairs(root, config, docs, pages, minScore, minShared, linkScore) {
+  const files = noteFiles(root, config);
+  const link = files.length ? linker(root, config) : null;
+  const out = [];
+  docs = docs.filter((d) => !d.about.has('this vault')); // the starter page explains the-vault: no note is about it
+  for (const f of docs.length ? files : []) {
+    if (isDated(f)) continue;
+    let text;
+    try {
+      text = fs.readFileSync(f, 'utf8');
+    } catch {
+      continue;
+    }
+    const n = readNote(text, f);
+    const rel = relTo(root, f);
+    const terms = pageTerms(n.body);
+    const stub = [...terms.values()].reduce((a, b) => a + b, 0) < 40;
+    const names = [n.title, ...n.aliases].filter(telling);
+    const rx = names.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escapeRx).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : null;
+    const stems = [n.title, ...n.aliases].map((s) => s.toLowerCase());
+    const links = outgoing(n.body);
+    for (const d of docs) {
+      const [score, shared] = stub ? [0, []] : overlap(d.terms, terms);
+      const alike = score >= minScore && shared.length >= minShared;
+      const named = !!rx && rx.test(stripBlock(pages.get(d.rel).text));
+      if (!alike && !named) continue;
+      if (!pages.has(rel)) pages.set(rel, { type: null, text, abs: f, theirs: true, title: n.title, link: link(f) });
+      const [a, b] = [d.rel, rel].sort();
+      out.push({ a, b, score: Number(Math.max(score, named ? linkScore : 0).toFixed(3)), shared, linked: stems.some((s) => d.links.has(s)) || links.has(d.stem), sharedAbout: [], crossLane: true, crossType: true, nameOnly: !alike });
+    }
+  }
+  return out;
 }
 
 // ----------------------------------------------------------------------------- See also
@@ -131,35 +178,36 @@ const MIN_LINK_SCORE = 0.3;
 const MAX_PER_PAGE = 5;
 
 const href = (t) => {
-  const e = t.replace(/#/g, '%23');
+  const e = t.replace(/%/g, '%25').replace(/#/g, '%23');
   return /\s/.test(e) ? `<${e}>` : e;
 };
 
 /** `{page: [linked pages]}`: symmetric, thresholded, capped. The strongest pairs win a page's slots. */
-export function planLinks(pairs, { minScore = MIN_LINK_SCORE, maxPerPage = MAX_PER_PAGE } = {}) {
+export function planLinks(pairs, { minScore = MIN_LINK_SCORE, maxPerPage = MAX_PER_PAGE, isNote = () => false } = {}) {
   const out = new Map();
   for (const p of [...pairs].sort((x, y) => y.score - x.score)) {
     if (p.score < minScore || p.a === p.b) continue;
     // Both pages need a free slot, so a link is never one-way because one side was full.
     const sa = out.get(p.a) || [];
     const sb = out.get(p.b) || [];
-    if (sa.includes(p.b) || sa.length >= maxPerPage || sb.length >= maxPerPage) continue;
-    sa.push(p.b);
-    sb.push(p.a);
-    out.set(p.a, sa);
-    out.set(p.b, sb);
+    const na = isNote(p.a);
+    const nb = isNote(p.b);
+    if (sa.includes(p.b) || sb.includes(p.a) || (!na && sa.length >= maxPerPage) || (!nb && sb.length >= maxPerPage)) continue;
+    if (!na) out.set(p.a, [...sa, p.b]); // a person's note is linked to, never written
+    if (!nb) out.set(p.b, [...sb, p.a]);
   }
   return out;
 }
 
 function titleOf(root, rel, pages) {
+  if (pages.get(rel)?.theirs) return pages.get(rel).title;
   const body = parseFrontmatter((pages.get(rel) || { text: '' }).text).body;
   const m = /^#\s+(.+)$/m.exec(body);
   return m ? m[1].trim() : path.basename(rel, '.md');
 }
 
 function renderBlock(from, targets, root, pages) {
-  const items = [...targets].sort().map((t) => `- [${titleOf(root, t, pages).replace(/[\[\]]/g, '')}](${href(path.posix.relative(path.posix.dirname(from), t))})`);
+  const items = [...targets].sort().map((t) => pages.get(t)?.link ? `- ${pages.get(t).link}` : `- [${titleOf(root, t, pages).replace(/[\[\]]/g, '')}](${href(path.posix.relative(path.posix.dirname(from), t))})`);
   return [BEGIN, '', '## See also', '', '_Maintained by `the-vault`: related pages found by shared terms. Edit freely above this block; edits inside it are overwritten._', '', ...items, '', END, ''].join('\n');
 }
 
@@ -170,12 +218,12 @@ function renderBlock(from, targets, root, pages) {
  */
 export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } = {}) {
   const cc = config.cohesion || {};
-  const plan = planLinks(pairs, { minScore: cc.link_min_score ?? MIN_LINK_SCORE, maxPerPage: cc.max_links ?? MAX_PER_PAGE });
+  const plan = planLinks(pairs, { minScore: cc.link_min_score ?? MIN_LINK_SCORE, maxPerPage: cc.max_links ?? MAX_PER_PAGE, isNote: (r) => !!pages.get(r)?.theirs });
   const never = new Set((config.authority && config.authority.never) || []);
   const res = { pages: 0, links: 0, unchanged: 0, skipped: 0 };
   for (const [rel, targets] of [...plan].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const pg = pages.get(rel);
-    if (!pg || never.has(pg.type)) {
+    if (!pg || pg.theirs || never.has(pg.type)) {
       res.skipped++;
       continue;
     }
@@ -193,6 +241,16 @@ export function applyCrosslinks(root, config, pairs, pages, { dryRun = false } =
       fs.utimesSync(pg.abs, st.atime, st.mtime);
       pg.text = next;
     }
+  }
+  // A link to a note must go when the note is kept out, renamed or removed, even if the page has no other link left.
+  for (const [rel, pg] of config.notes && config.notes.path ? pages : []) {
+    if (plan.has(rel) || pg.theirs || !pg.text.includes(BEGIN) || never.has(pg.type)) continue;
+    res.pages++;
+    if (dryRun) continue;
+    const st = fs.statSync(pg.abs);
+    pg.text = `${stripBlock(pg.text).replace(/\n+$/, '')}\n`;
+    fs.writeFileSync(pg.abs, pg.text);
+    fs.utimesSync(pg.abs, st.atime, st.mtime);
   }
   return res;
 }
@@ -322,7 +380,7 @@ export function runCohesion(root, config, opts = {}) {
 
   // Decisions are a point in time: two decisions made on different days do not contradict each other.
   const silent = new Set((config.authority && config.authority.silent) || []);
-  const eligible = pairs.filter((p) => !silent.has(pages.get(p.a).type) && !silent.has(pages.get(p.b).type));
+  const eligible = pairs.filter((p) => !p.nameOnly && !silent.has(pages.get(p.a).type) && !silent.has(pages.get(p.b).type));
   const checked = loadChecked(root);
   const { order, unchanged } = checkOrder(eligible, pages, checked);
   res.unchanged = unchanged;

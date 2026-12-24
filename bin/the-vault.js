@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findRoot, loadConfig } from '../src/config.js';
+import { findRoot, loadConfig, ConfigError } from '../src/config.js';
 import { runHook } from '../src/hook.js';
 import { configureCodexHooks, inspectCodexHooks } from '../src/install-codex.js';
 import { activation } from '../src/hosts/index.js';
@@ -66,6 +66,9 @@ const HELP = `the-vault <command>
   lint                                            check structure, links, orphans, staleness
   init [dir] [--name "X"] [--types a,b,c] [--hooks|--local-hooks] [--schedule] [--no-git] [--yes]
                                                   create a vault (asks questions in a terminal)
+  init --obsidian [dir] [--exclude "Journal,Private"] [the flags above]
+                                                  add a vault to an Obsidian vault, in its own the-vault/ folder; your notes
+                                                  become searchable and are never written to
   install [--host claude|codex] [--global] [--bin "<command>"]
                                                   install project or global hooks
   install [--host claude|codex] --remove [--global]  remove installed hooks
@@ -109,13 +112,23 @@ async function readHookStdin() {
   }
 }
 
+function configOf(root) {
+  try {
+    return loadConfig(root);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
+}
+
 function need() {
   const root = findRoot(process.cwd());
   if (!root) {
     process.stderr.write('no vault.yaml found here or above; set VAULT_ROOT or run from inside a vault\n');
     process.exit(2);
   }
-  return { root, config: loadConfig(root) };
+  return { root, config: configOf(root) };
 }
 
 function flag(args, name) {
@@ -169,7 +182,7 @@ switch (cmd) {
     const days = option(args, '--days');
     const scope = option(args, '--scope') === 'repo' || process.env.VAULT_RECALL_SCOPE === 'repo' ? 'repo' : 'all';
     const root = findRoot(process.cwd());
-    const config = root ? loadConfig(root) : undefined;
+    const config = root ? configOf(root) : undefined;
     const excludeHost = process.env.CODEX_THREAD_ID ? 'codex' : 'claude';
     const exclude = process.env.CODEX_THREAD_ID || process.env.CLAUDE_CODE_SESSION_ID;
     const rows = recent({ root, config, k: k ? Number(k) : 5, days: days ? Number(days) : 3, scope, cwd: process.cwd(), exclude, excludeHost });
@@ -186,7 +199,7 @@ switch (cmd) {
       process.exit(2);
     }
     const root = findRoot(process.cwd());
-    const rconfig = root ? loadConfig(root) : undefined;
+    const rconfig = root ? configOf(root) : undefined;
     // Codex rollouts are read only with Codex capture opted in, as for learning and recall.
     const codexOk = captureReady(rconfig);
     const claudeFile = findSession(projectsDir(), id);
@@ -438,6 +451,8 @@ switch (cmd) {
     const noGit = !!flag(args, '--no-git');
     let name = option(args, '--name');
     let types = option(args, '--types');
+    const obsidian = !!flag(args, '--obsidian');
+    let exclude = option(args, '--exclude');
     const dir = args[0] || '.';
     const self = fileURLToPath(import.meta.url);
     let hooks = wantHooks;
@@ -446,6 +461,10 @@ switch (cmd) {
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         const base = path.basename(path.resolve(dir));
         name = name || (await rl.question(`Vault name [${base}]: `)).trim() || base;
+        if (obsidian && !exclude) {
+          const folders = fs.readdirSync(path.resolve(dir), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
+          exclude = (await rl.question(`Folders to keep private, comma-separated (${folders.join(', ') || 'no folders'}) [none]: `)).trim() || null;
+        }
         types = types || (await rl.question('Page types, comma-separated [concept, decision, runbook, reference]: ')).trim() || null;
         if (!wantHooks) hooks = !/^n/i.test((await rl.question('Install the Claude Code hooks so every project uses this vault (writes ~/.claude/settings.json)? Skip if you use the plugin. [Y/n]: ')).trim());
         if (!wantSchedule) wantSchedule = !/^n/i.test((await rl.question('Run the automatic loop (learn from sessions, place facts on pages) every night? [Y/n]: ')).trim());
@@ -460,7 +479,7 @@ switch (cmd) {
           bin = vaultCommand(self);
         }
       }
-      const r = initVault({ dir, name: name || undefined, types: types ? parseTypes(types) : undefined, hooks: hooks && localOnly, bin, git: !noGit });
+      const r = initVault({ dir, obsidian, exclude: exclude ? exclude.split(',') : [], name: name || undefined, types: types ? parseTypes(types) : undefined, hooks: hooks && localOnly, bin, git: !noGit });
       let globalHooks = null;
       let sched = '';
       try {
@@ -479,7 +498,7 @@ switch (cmd) {
       } catch (e) {
         sched = `\n  schedule failed: ${e.message}. The session-start catch-up still runs the loop.`;
       }
-      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks} (only sessions started inside the vault get them)` : ''}${globalHooks ? `\n  hooks written to ${globalHooks.file}: every project's sessions now use this vault` : ''}${sched}\n\nNext: open Claude Code (in any project if you installed the hooks for every project, else inside the vault), read wiki/how-this-vault-works.md, add a source to raw/, then run: the-vault lint\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
+      process.stdout.write(`Created vault at ${r.root}\n  ${r.created.length} files${r.skipped.length ? `, ${r.skipped.length} skipped (already there)` : ''}${r.git ? ', git initialized (no commit)' : ''}${r.hooks ? `\n  hooks written to ${r.hooks} (only sessions started inside the vault get them)` : ''}${r.notes ? `\n  your notes in ${r.notes.dir} are searchable and never written to${r.notes.exclude.length ? `; kept out: ${r.notes.exclude.join(', ')}` : ''}${r.notes.notCopied.length ? `\n  Obsidian also hides these patterns, which the-vault can't copy, so notes they cover ARE searchable: ${r.notes.notCopied.join(', ')}. Add folders to notes.exclude in vault.yaml` : ''}` : ''}${globalHooks ? `\n  hooks written to ${globalHooks.file}: every project's sessions now use this vault` : ''}${sched}\n\nNext: open Claude Code (in any project if you installed the hooks for every project, else inside the vault), read wiki/how-this-vault-works.md, ${r.notes ? 'or search your notes now: the-vault search "<terms>"' : 'add a source to raw/, then run: the-vault lint'}\n\nAutomatic learning: from today on, finished sessions in any project are read by your claude login and their lasting facts stored here. Older sessions are not touched. Limit it with session_knowledge: {repos: [...]} in vault.yaml; list a session id in private-sessions.txt to keep it out.\n`);
     } catch (e) {
       process.stderr.write(`init failed: ${e.message}\n`);
       process.exit(2);

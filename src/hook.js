@@ -1,4 +1,4 @@
-import { findRoot, loadConfig } from './config.js';
+import { findRoot, loadConfig, ConfigError } from './config.js';
 import { renderRouter } from './router.js';
 import { evaluateTriggers, stateFileFor } from './triggers.js';
 import path from 'node:path';
@@ -140,7 +140,9 @@ export function runHook(event, stdinText, env = process.env, host = 'claude') {
     };
     // Router rendering, catch-up dispatch and transcript discovery do not touch turn state.
     return event === 'session-start' || event === 'user-prompt-submit' ? dispatch() : serialized(dispatch);
-  } catch {
+  } catch (e) {
+    // An unsafe setting turns everything off, so say so once, where it will be read.
+    if (e instanceof ConfigError && event === 'session-start') return out('SessionStart', `the-vault is off until this is fixed. Tell the user: ${e.message}`);
     return { ...none, stderr: 'the-vault: hook failed open\n' };
   }
 }

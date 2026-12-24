@@ -4,6 +4,8 @@ import { walk, rel } from './config.js';
 import { parseFrontmatter, asList } from './frontmatter.js';
 import { sourceFiles } from './inbox.js';
 import { loadVocabulary, expandQuery } from './vocabulary.js';
+import { noteFiles, notesDir, readNote } from './notes.js';
+import { norm } from './transcripts.js';
 
 /**
  * Split text into lowercase search tokens. Splits on separators and case changes, and also keeps
@@ -12,11 +14,13 @@ import { loadVocabulary, expandQuery } from './vocabulary.js';
  */
 export function tokenize(s) {
   const out = [];
-  for (const word of s.match(/[A-Za-z0-9]+(?:[_\-.][A-Za-z0-9]+)*/g) || []) {
+  for (const word of s.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+(?:[_\-.][\p{L}\p{M}\p{N}]+)*/gu) || []) {
     const spaced = word.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-    const parts = spaced.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    out.push(...parts);
+    const parts = spaced.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+    for (const p of parts) out.push(p);
     if (parts.length > 1) out.push(parts.join(''));
+    // A plain word written against another script or an emoji is still a word: Kafka in 使用Kafka集群.
+    if (/[^\x00-\x7f]/.test(word)) for (const m of word.toLowerCase().matchAll(/[a-z0-9]+/g)) if (!parts.includes(m[0])) out.push(m[0]);
   }
   return out;
 }
@@ -29,7 +33,7 @@ function count(tokens) {
 
 /**
  * @param {string} root @param {any} config
- * @param {{raw?: boolean}} opts
+ * @param {{raw?: boolean, notes?: boolean}} opts
  */
 function loadDocs(root, config, opts) {
   const wikiFiles = walk(path.join(root, config.dirs.wiki));
@@ -46,7 +50,8 @@ function loadDocs(root, config, opts) {
   }
   const files = [...new Set([...wikiFiles, ...rawFiles, ...(opts.raw ? sources : []), ...lane])];
   const wikiSet = new Set(wikiFiles);
-  return files.map((file) => {
+  const notes = (opts.notes === false ? [] : noteFiles(root, config)).map((file) => noteDoc(root, file)).filter(Boolean);
+  return notes.concat(files.map((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
     const headings = [...fm.body.matchAll(/^#{1,6}\s+(.*)$/gm)].map((m) => m[1]);
@@ -71,7 +76,35 @@ function loadDocs(root, config, opts) {
       },
       len: tokenize(fm.body).length || 1,
     };
-  });
+  }));
+}
+
+/** A person's own note. Its file name is its title, and its aliases and tags count like a page's subjects. */
+function noteDoc(root, file) {
+  let text;
+  let stat;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+    stat = fs.statSync(file);
+  } catch {
+    return null; // removed or renamed while we looked: Obsidian is open
+  }
+  const n = readNote(text, file);
+  const headings = [...n.body.matchAll(/^#{1,6}\s+(.*)$/gm)].map((m) => m[1]);
+  const body = tokenize(n.body);
+  return {
+    lane: 'note',
+    path: rel(root, file),
+    type: 'your note',
+    title: n.title,
+    verified: null,
+    mtime: stat.mtimeMs,
+    aboutList: [],
+    names: [n.title, ...n.aliases].map(norm),
+    body: n.body,
+    tf: { title: count(tokenize(n.title)), headings: count(tokenize(headings.join(' '))), about: count(tokenize([...n.aliases, ...n.tags].join(' '))), body: count(body) },
+    len: body.length || 1,
+  };
 }
 
 /** Score every doc for one set of query terms. Returns `[{d, score, matched}]` for docs that match at least one term. */
@@ -105,7 +138,7 @@ function scoreDocs(docs, terms) {
  * found by another; pages tagged with a named term or anything below it in the hierarchy are included. The
  * returned array carries `notes` (a name that means two things here).
  * @param {string} root @param {any} config @param {string} query
- * @param {{limit?: number, raw?: boolean, now?: number, expand?: boolean}} [opts]
+ * @param {{limit?: number, raw?: boolean, now?: number, expand?: boolean, notes?: boolean}} [opts] `notes: false` leaves a person's own notes out
  */
 export function search(root, config, query, opts = {}) {
   const limit = opts.limit ?? 8;
@@ -123,7 +156,9 @@ export function search(root, config, query, opts = {}) {
       if (!cur || (full && !cur.full) || (full === cur.full && score > cur.score)) byPath.set(d.path, { d, score, matched, total, full, via });
     }
   };
-  take(scoreDocs(docs, terms), terms.length, null);
+  // Asking for a note by its name or an alias finds that note first, however often other notes use the word.
+  const asked = norm(query);
+  take(scoreDocs(docs, terms).map((x) => (x.d.names?.includes(asked) ? { ...x, score: x.score + 100 } : x)), terms.length, null);
 
   let notes = [];
   if (opts.expand !== false) {
@@ -144,6 +179,9 @@ export function search(root, config, query, opts = {}) {
       }
     }
   }
+
+  const dir = notesDir(root, config);
+  if (dir && !fs.existsSync(dir)) notes = [...notes, `the notes folder ${dir} is missing, so only this vault was searched`];
 
   const all = [...byPath.values()];
   const full = all.filter((s) => s.full).sort((a, b2) => b2.score - a.score);

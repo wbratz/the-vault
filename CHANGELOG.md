@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### Add the-vault to an Obsidian vault you already use
+
+`the-vault init --obsidian ~/MyVault` puts a vault in one new folder, `the-vault/`, inside an existing Obsidian vault. New ([Obsidian](docs/spec/obsidian.md)):
+
+- **Your notes are searchable**, by file name, alias, tag, heading and text. A note asked for by its name or an alias comes first.
+- **They are never written to.** The nightly loop reads them and writes only in `the-vault/`. The test suite runs the whole loop and checks that every original note has the same bytes and modified time.
+- **Links both ways.** Its pages get `[[links]]` to your notes that they name or that cover the same ground. A link from a note to one of its pages counts in lint.
+- **A note that disagrees with a page** is filed in `the-vault/proposed.md` with both sentences quoted.
+- **`--exclude "Journal,Work/HR"`** keeps folders out of search and the nightly loop. Obsidian's template folders and "Excluded files" are picked up. A name that matches nothing stops `init`, and `doctor` warns about it later.
+- A session started anywhere inside the Obsidian vault finds the vault in it.
+
+A vault without a `notes:` setting works as before, apart from these fixes:
+
+- Search finds words in any alphabet, accents included. It read only A-Z and digits.
+- `git.commit` works when the vault is a folder inside a larger repository. It failed with a pathspec error. Such a vault is never pulled or pushed.
+- Lint accepts a link to a page with `#` in its name, no longer stalls on a very long line of brackets, and doesn't take git's index lock.
+
 ## 0.8.0 (2026-12-18)
 
 ### Hand back the session's own record after a compaction

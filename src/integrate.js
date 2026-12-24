@@ -312,7 +312,7 @@ export function place(root, config, facts, pages, vocab = null) {
     const q = factQuery(f.fact);
     if (q) {
       try {
-        ranked = search(root, config, q, { limit: 80 }).map((h) => h.path).filter((p) => cands.includes(p));
+        ranked = search(root, config, q, { limit: 80, notes: false }).map((h) => h.path).filter((p) => cands.includes(p));
       } catch {
         /* search is a ranking aid */
       }
