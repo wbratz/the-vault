@@ -121,7 +121,7 @@ the-vault init --obsidian ~/MyVault --exclude "Journal" --hooks --schedule
 - **The nightly loop never writes to your notes.** If one looks out of date, the suggestion goes to `the-vault/proposed.md` and you decide.
 - **Rules that fire on a file edit go on pages in `the-vault/`.** Your own notes are found by search.
 
-**Needs 0.9.0, which is not on npm yet.** Older versions don't know `--obsidian`. More: [Obsidian](docs/spec/obsidian.md).
+Needs 0.9.0 or newer (`the-vault --version`). More: [Obsidian](docs/spec/obsidian.md).
 
 ## See it work
 

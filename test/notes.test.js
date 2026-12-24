@@ -465,3 +465,19 @@ test('git: a routed inbox file leaves nothing staged behind', () => {
   gitSync(root, { git: { commit: true } }, {});
   assert.doesNotMatch(spawnSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }).stdout, /inbox/);
 });
+
+test('a short note that disagrees with a page naming it is checked; a page that only names it is not', () => {
+  const { dir, root, cfg } = setup({ 'Projects/Payments worker.md': 'The setting `RETRY_MAX` must stay at 5 in production.\n' });
+  const filler = Array.from({ length: 45 }, (_, k) => `termx${k}`).join(' ');
+  write(root, 'wiki/pay.md', page('reference', 'pay', `# Pay\n\nThe payments worker runs with setting \`RETRY_MAX\` at 8 in production. ${filler}\n`));
+  write(root, 'wiki/other.md', page('reference', 'other', `# Other\n\nThe payments worker is run by another team. ${filler.replaceAll('termx', 'word')}\n`));
+  const before = snapshot(dir);
+  const asked = [];
+  const runner = (p) => (asked.push(p), { contradicts: true, claim_a: '`RETRY_MAX` must stay at 5 in production', claim_b: 'runs with setting `RETRY_MAX` at 8 in production', why: 'x', confidence: 9 });
+  const r = runCohesion(root, cfg, { runner });
+  assert.equal(asked.length, 1);
+  assert.equal(r.contradictions, 1);
+  assert.match(fs.readFileSync(path.join(root, 'proposed.md'), 'utf8'), /Payments worker\.md` vs `wiki\/pay\.md`/);
+  assert.match(fs.readFileSync(path.join(root, 'wiki/other.md'), 'utf8'), /\[\[Payments worker\]\]/);
+  assert.deepEqual(snapshot(dir), before);
+});

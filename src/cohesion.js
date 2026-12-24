@@ -129,6 +129,12 @@ export function relatedPairs(root, config, opts = {}) {
   return { pairs, pages };
 }
 
+/** Shared terms that are not just the note's own name again. */
+const beyond = (shared, names) => {
+  const own = new Set(names.flatMap((n) => [...pageTerms(n).keys()]));
+  return shared.filter((t) => !own.has(t)).length;
+};
+
 const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A title that says something when it turns up in prose: two words, or one long word that isn't a common one. */
@@ -136,7 +142,8 @@ const telling = (t) => /\S\s+\S/.test(t) || (t.length >= 6 && !STOP.has(t.toLowe
 
 /**
  * Wiki pages against the person's notes; two notes are never paired. A page that names a note (its title or an alias)
- * is related to it however short the note is; that alone earns a link, not a model call. Daily notes are left out.
+ * is related to it however short the note is. That alone earns a link; sharing three more terms also earns the check for
+ * a contradiction, since notes are often a line or two. Daily notes are left out.
  */
 function notePairs(root, config, docs, pages, minScore, minShared, linkScore) {
   const files = noteFiles(root, config);
@@ -160,13 +167,13 @@ function notePairs(root, config, docs, pages, minScore, minShared, linkScore) {
     const stems = [n.title, ...n.aliases].map((s) => s.toLowerCase());
     const links = outgoing(n.body);
     for (const d of docs) {
-      const [score, shared] = stub ? [0, []] : overlap(d.terms, terms);
-      const alike = score >= minScore && shared.length >= minShared;
+      const [score, shared] = overlap(d.terms, terms);
+      const alike = !stub && score >= minScore && shared.length >= minShared;
       const named = !!rx && rx.test(stripBlock(pages.get(d.rel).text));
       if (!alike && !named) continue;
       if (!pages.has(rel)) pages.set(rel, { type: null, text, abs: f, theirs: true, title: n.title, link: link(f) });
       const [a, b] = [d.rel, rel].sort();
-      out.push({ a, b, score: Number(Math.max(score, named ? linkScore : 0).toFixed(3)), shared, linked: stems.some((s) => d.links.has(s)) || links.has(d.stem), sharedAbout: [], crossLane: true, crossType: true, nameOnly: !alike });
+      out.push({ a, b, score: Number(Math.max(stub ? 0 : score, named ? linkScore : 0).toFixed(3)), shared, linked: stems.some((s) => d.links.has(s)) || links.has(d.stem), sharedAbout: [], crossLane: true, crossType: true, nameOnly: !alike && beyond(shared, names) < 3 });
     }
   }
   return out;
